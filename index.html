@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jak głęboko w polskim internecie jesteś?</title>
+  <meta name="description" content="Gra o polskim internecie: im bardziej niszowa odpowiedź, tym więcej punktów. Pasty, dramy, virale, fora i legendy YouTube'a.">
+  <meta name="theme-color" content="#1b4663">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pl_PL">
+  <meta property="og:title" content="Jak głęboko w polskim internecie jesteś?">
+  <meta property="og:description" content="Im bardziej niszowa odpowiedź, tym więcej punktów. Sprawdź, czy dotrzesz na dno.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a5680'/%3E%3Crect x='13' y='4' width='6' height='7' fill='%2379bdf0'/%3E%3Crect x='13' y='11' width='6' height='6' fill='%237fcf86'/%3E%3Crect x='13' y='17' width='6' height='5' fill='%23f6cf4f'/%3E%3Crect x='13' y='22' width='6' height='6' fill='%23c39bf0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="data.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main id="app">
+
+    <!-- START -->
+    <section id="screen-start" class="screen">
+      <h1 class="title">Jak głęboko w polskim internecie jesteś?</h1>
+      <p class="lead">Na każde pytanie jest wiele dobrych odpowiedzi. Im mniej osób zna Twoją, tym więcej punktów dostajesz.</p>
+
+      <div class="panel">
+        <h2 class="panel-bar">Przykład: polski YouTube</h2>
+        <div class="panel-body">
+          <div id="demo-gauge"></div>
+        </div>
+      </div>
+
+      <form id="start-form" class="panel">
+        <h2 class="panel-bar">Nowa gra</h2>
+        <div class="panel-body options">
+          <fieldset>
+            <legend>Liczba rund</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="rounds" value="5" checked><span>5 rund<small>do 500 pkt</small></span></label>
+              <label class="choice"><input type="radio" name="rounds" value="10"><span>10 rund<small>do 1000 pkt</small></span></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Czas</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="timer" value="on" checked><span>30 sekund<small>na każdą rundę</small></span></label>
+              <label class="choice"><input type="radio" name="timer" value="off"><span>Tryb chill<small>bez limitu czasu</small></span></label>
+            </div>
+          </fieldset>
+          <button type="submit" class="btn btn-main">Zacznij grę</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- GRA -->
+    <section id="screen-game" class="screen" hidden>
+      <header class="hud">
+        <p><span id="hud-round"></span></p>
+        <p><strong id="hud-score"></strong> <span id="hud-max"></span></p>
+        <div id="progress" class="progress" role="img"></div>
+      </header>
+
+      <article class="panel">
+        <p id="category-name" class="panel-bar"></p>
+
+        <div class="panel-body" id="view-question">
+          <h1 id="question" class="question" tabindex="-1"></h1>
+          <div id="timer" class="timer">
+            <div class="timer-track"><div id="timer-fill" class="timer-fill"></div></div>
+            <span id="timer-text" class="timer-text" role="timer"></span>
+          </div>
+          <form id="answer-form" class="answer-form" autocomplete="off">
+            <label for="answer-input" class="sr-only">Twoja odpowiedź</label>
+            <input id="answer-input" type="text" maxlength="80" placeholder="Twoja odpowiedź" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-describedby="message">
+            <button type="submit" class="btn btn-main">Sprawdź</button>
+          </form>
+          <p id="message" class="message" role="status"></p>
+          <button type="button" id="skip" class="btn btn-quiet">Pomiń rundę</button>
+        </div>
+
+        <div class="panel-body" id="view-result" hidden>
+          <div id="result-head" class="result-head">
+            <p id="result-points" class="result-points"></p>
+            <div>
+              <h1 id="result-answer" class="result-answer"></h1>
+              <p id="result-tier" class="result-tier"></p>
+            </div>
+          </div>
+          <p id="result-context" class="result-context"></p>
+          <p id="result-source" class="result-source"></p>
+          <div id="result-gauge"></div>
+          <div id="best-box" class="best">
+            <h2>Najbardziej niszowa odpowiedź</h2>
+            <p class="best-name"><strong id="best-answer"></strong> <span id="best-points"></span></p>
+            <p id="best-context"></p>
+            <p id="best-source" class="result-source"></p>
+          </div>
+          <button type="button" id="next" class="btn btn-main"></button>
+        </div>
+      </article>
+    </section>
+
+    <!-- PODSUMOWANIE -->
+    <section id="screen-end" class="screen" hidden>
+      <article class="panel">
+        <p class="panel-bar">Koniec gry</p>
+        <div class="panel-body">
+          <p class="final-score"><strong id="final-score"></strong> <span id="final-max"></span></p>
+          <h1 id="rank-name" class="rank-name" tabindex="-1"></h1>
+          <div id="rank-pips" class="pips" role="img"></div>
+          <p id="rank-text" class="result-context"></p>
+          <p id="final-emoji" class="final-emoji" aria-hidden="true"></p>
+          <div class="end-actions">
+            <button type="button" id="share" class="btn btn-main">Udostępnij wynik</button>
+            <button type="button" id="again" class="btn">Zagraj ponownie</button>
+          </div>
+          <p id="share-message" class="message" role="status"></p>
+          <textarea id="share-fallback" class="share-fallback" rows="5" readonly hidden aria-label="Tekst wyniku do skopiowania"></textarea>
+        </div>
+      </article>
+
+      <article class="panel">
+        <h2 class="panel-bar">Twoje rundy</h2>
+        <ol id="recap" class="recap"></ol>
+      </article>
+    </section>
+
+    <noscript><p class="lead">Ta gra wymaga włączonej obsługi JavaScriptu.</p></noscript>
+  </main>
+</body>
+</html>

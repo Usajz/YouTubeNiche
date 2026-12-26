@@ -1,0 +1,369 @@
+/*
+  Wygląd: ciemna wersja forów phpBB z lat 2000. (granatowe paski, pomarańcz, Verdana i Trebuchet)
+  połączona z sondą głębokości. Tło strony ciemnieje wraz ze średnią punktów (--depth od 0 do 1).
+*/
+
+:root {
+  --depth: 0;
+  --surface: #1b4663;
+  --abyss: #0b1230;
+  --panel: #12304a;
+  --panel-raised: #1c4261;
+  --bar: #0a5680;
+  --bar-text: #ffd3a3;
+  --line: #3d6b8c;
+  --text: #ecf4f9;
+  --muted: #b3cad9;
+  --accent: #ffa34f;
+  --accent-ink: #2b1500;
+
+  --tier-1: #79bdf0;
+  --tier-2: #7fcf86;
+  --tier-3: #f6cf4f;
+  --tier-4: #c39bf0;
+  --tier-0: #9bb1c0;
+  --tier-ink: #0c1c2a;
+
+  --body-font: Verdana, "DejaVu Sans", Geneva, sans-serif;
+  --display-font: "Trebuchet MS", "Lucida Grande", "Segoe UI", Verdana, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--surface);
+  background-color: color-mix(in srgb, var(--abyss) calc(var(--depth) * 100%), var(--surface));
+  color: var(--text);
+  font: 1rem/1.55 var(--body-font);
+  transition: background-color 1.2s ease;
+}
+
+#app {
+  width: 100%;
+  max-width: 41rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.screen { display: grid; gap: 1.25rem; }
+.screen > * { min-width: 0; }
+
+h1, h2, p, ol, fieldset { margin: 0; padding: 0; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[tabindex="-1"]:focus { outline: none; }
+
+/* ---------- Start ---------- */
+
+.title {
+  font: 700 clamp(2.1rem, 8.4vw, 3.5rem)/1.04 var(--display-font);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.lead { max-width: 34rem; color: var(--text); }
+
+/* ---------- Panel w stylu forum ---------- */
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.panel-bar {
+  padding: 0.5rem 1rem;
+  background: linear-gradient(#0f6696, var(--bar) 55%, #084a6f);
+  color: var(--bar-text);
+  font: 700 0.95rem/1.4 var(--display-font);
+}
+
+.panel-body { padding: 1.25rem 1rem; }
+
+/* ---------- Wybór opcji ---------- */
+
+.options { display: grid; gap: 1.25rem; }
+.options fieldset { border: 0; min-width: 0; }
+.options legend { padding: 0; margin-bottom: 0.5rem; font-weight: 700; }
+
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+
+.choice { position: relative; cursor: pointer; }
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+.choice span {
+  display: block;
+  height: 100%;
+  padding: 0.7rem 0.8rem;
+  background: var(--panel-raised);
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  font-weight: 700;
+}
+.choice small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.choice:hover span { border-color: var(--muted); }
+.choice input:checked + span { border-color: var(--accent); background: #2a4a60; }
+.choice input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- Przyciski ---------- */
+
+.btn {
+  min-height: 3rem;
+  padding: 0.6rem 1.3rem;
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--text);
+  font: 700 1rem/1.3 var(--body-font);
+  cursor: pointer;
+}
+.btn:hover { background: #27537a; }
+.btn:active { transform: translateY(1px); }
+
+.btn-main { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn-main:hover { background: #ffb775; }
+
+.btn-quiet {
+  min-height: 2.75rem;
+  padding: 0.4rem 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.btn-quiet:hover { background: none; color: var(--text); }
+
+/* ---------- Pasek stanu gry ---------- */
+
+.hud {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.hud strong { font: 700 1.5rem/1 var(--display-font); }
+
+.progress { grid-column: 1 / -1; display: flex; gap: 4px; }
+.progress i { flex: 1; height: 0.75rem; border-radius: 2px; background: rgb(255 255 255 / 0.16); }
+.progress i.current { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* Kolory poziomów, wspólne dla paska, sondy i podsumowania */
+.tier-0 { --tier: var(--tier-0); }
+.tier-1 { --tier: var(--tier-1); }
+.tier-2 { --tier: var(--tier-2); }
+.tier-3 { --tier: var(--tier-3); }
+.tier-4 { --tier: var(--tier-4); }
+.progress i[class*="tier-"] { background: var(--tier); }
+
+/* ---------- Pytanie ---------- */
+
+.question {
+  min-height: 2.4em;
+  font: 700 clamp(1.4rem, 5.4vw, 1.95rem)/1.22 var(--display-font);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.timer { display: grid; grid-template-columns: 1fr 3.5rem; gap: 0.75rem; align-items: center; margin-top: 1.25rem; }
+.timer-track { height: 0.5rem; background: rgb(255 255 255 / 0.14); border-radius: 2px; overflow: hidden; }
+.timer-fill { height: 100%; background: var(--tier-1); transform-origin: left; }
+.timer-text { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.timer.low .timer-fill { background: var(--accent); }
+.timer.low .timer-text { color: var(--accent); }
+
+.answer-form { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; margin-top: 1rem; }
+
+#answer-input {
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: 0.5rem 0.9rem;
+  background: #f3f7fa;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  color: #10222f;
+  font: 1.1rem/1.3 var(--body-font);
+}
+#answer-input::placeholder { color: #5b6f7e; }
+
+.message { min-height: 3.1em; margin-top: 0.75rem; }
+.message.warn { color: #ffc48f; }
+
+.shake { animation: shake 0.3s; }
+@keyframes shake {
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(5px); }
+  75% { transform: translateX(-3px); }
+}
+
+/* ---------- Wynik rundy ---------- */
+
+.result-head { display: grid; grid-template-columns: auto 1fr; gap: 1rem; align-items: center; }
+
+.result-points {
+  min-width: 5.2rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--tier);
+  border-radius: 4px;
+  color: var(--tier-ink);
+  font: 700 2.6rem/1 var(--display-font);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-answer { font: 700 clamp(1.25rem, 5vw, 1.7rem)/1.2 var(--display-font); overflow-wrap: anywhere; }
+.result-tier { color: var(--tier); font-weight: 700; }
+.result-context { margin-top: 1rem; }
+.result-source { margin-top: 0.4rem; color: var(--muted); font-size: 0.85rem; }
+
+.best { padding: 1rem; background: var(--panel-raised); border-radius: 4px; }
+.best h2 { font: 700 1rem/1.3 var(--display-font); color: var(--bar-text); }
+.best-name { margin: 0.3rem 0; font-size: 1.1rem; }
+.best-name span { color: var(--tier); font-weight: 700; white-space: nowrap; }
+
+#next { width: 100%; margin-top: 1.25rem; }
+
+/* ---------- Sonda głębokości ---------- */
+
+.gauge {
+  position: relative;
+  height: var(--gauge-height);
+  margin: 1.25rem 0;
+}
+.gauge-rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2.25rem;
+  border-radius: 4px;
+  /* granice zgodne z progami w TIERS w app.js */
+  background: linear-gradient(
+    var(--tier-1) 0 24.5%,
+    var(--tier-2) 24.5% 55.5%,
+    var(--tier-3) 55.5% 74.5%,
+    var(--tier-4) 74.5% 100%
+  );
+}
+.gauge-tick {
+  position: absolute;
+  left: 0.5rem;
+  width: 1.25rem;
+  height: 2px;
+  margin-top: -1px;
+  background: rgb(12 28 42 / 0.45);
+}
+.gauge-mark {
+  position: absolute;
+  left: 0;
+  width: 3.1rem;
+  height: 4px;
+  margin-top: -2px;
+  background: var(--text);
+  border-radius: 2px;
+}
+.gauge-mark.main { width: 3.4rem; height: 6px; margin-top: -3px; background: var(--accent); }
+.gauge-label {
+  position: absolute;
+  left: 4rem;
+  right: 0;
+  transform: translateY(-50%);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.gauge-label b { font-variant-numeric: tabular-nums; }
+.gauge-label.main { color: #ffc48f; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gauge-mark.main { animation: dive 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .gauge-label.main { animation: appear 0.3s 0.7s backwards; }
+}
+@keyframes dive { from { top: 0; } }
+@keyframes appear { from { opacity: 0; } }
+
+#demo-gauge .gauge { margin: 0; }
+
+/* ---------- Podsumowanie ---------- */
+
+.final-score { font-variant-numeric: tabular-nums; }
+.final-score strong { font: 700 clamp(3.4rem, 17vw, 5.5rem)/1 var(--display-font); letter-spacing: -0.04em; }
+.final-score span { color: var(--muted); font-size: 1.2rem; }
+
+.rank-name { margin-top: 0.75rem; font: 700 clamp(1.5rem, 6vw, 2.1rem)/1.15 var(--display-font); color: var(--accent); }
+
+.pips { display: flex; gap: 4px; margin-top: 0.6rem; }
+.pips i { width: 1.5rem; height: 0.6rem; border-radius: 2px; background: rgb(255 255 255 / 0.16); }
+.pips i.on { background: var(--accent); }
+
+.final-emoji { margin-top: 1rem; font-size: 1.6rem; line-height: 1.3; letter-spacing: 0.1em; white-space: pre-line; }
+
+.end-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+.end-actions .btn { flex: 1 1 12rem; }
+
+.share-fallback {
+  width: 100%;
+  padding: 0.75rem;
+  background: #f3f7fa;
+  border: 0;
+  border-radius: 4px;
+  color: #10222f;
+  font: 1rem/1.4 var(--body-font);
+}
+#share-message { min-height: 1.55em; }
+
+.recap { list-style: none; }
+.recap li {
+  display: grid;
+  grid-template-columns: 3.4rem 1fr;
+  gap: 0.9rem;
+  align-items: start;
+  padding: 0.85rem 1rem;
+}
+.recap li:nth-child(even) { background: var(--panel-raised); }
+.recap b {
+  padding: 0.3rem 0;
+  background: var(--tier);
+  border-radius: 3px;
+  color: var(--tier-ink);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.recap strong { display: block; overflow-wrap: anywhere; }
+.recap span { display: block; color: var(--muted); font-size: 0.85rem; }
+
+/* ---------- Większe ekrany ---------- */
+
+@media (min-width: 40rem) {
+  #app { padding: 3rem 1.5rem 4rem; }
+  .panel-body { padding: 1.75rem 1.5rem; }
+  .panel-bar { padding-inline: 1.5rem; }
+  .recap li { padding-inline: 1.5rem; }
+}
+
+@media (max-width: 24rem) {
+  .answer-form { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
