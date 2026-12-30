@@ -199,7 +199,7 @@ const mediaWiki = (api, params, signal) =>
 
 const pageUrl = (base, title) => base + encodeURIComponent(title.replace(/ /g, "_"));
 
-// Zamienia początek wikikodu na zwykły tekst (Fandom nie ma gotowych streszczeń).
+// Zamienia początek wikikodu na zwykły tekst (Fandom i Lost Media Wiki nie dają gotowych streszczeń).
 function plainText(wikitext) {
   let text = wikitext.replace(/<!--[\s\S]*?-->/g, "").replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/gi, "");
   for (let before = ""; before !== text;) {
@@ -342,7 +342,7 @@ const SOURCES = [
   },
   {
     id: "lost-media", name: "Polskie Lost Media Wiki", link: "Artykuł w Polskie Lost Media Wiki", license: "CC BY-SA 4.0",
-    search: (text, signal) => searchWiki({ api: "https://plm.miraheze.org/w/api.php", page: "https://plm.miraheze.org/wiki/", extracts: true }, text, signal),
+    search: (text, signal) => searchWiki({ api: "https://plm.miraheze.org/w/api.php", page: "https://plm.miraheze.org/wiki/" }, text, signal),
     rules: {
       "strona": [/^Kategoria:Strony internetowe$/m, not(/^Kategoria:Gry przeglądarkowe$/m)],
       "gra": [/^Kategoria:Gry komputerowe$/m],
@@ -423,6 +423,17 @@ function sourceEntry(page, source, category) {
   };
 }
 
+// Pojedyncze zerwane połączenie ponawiamy od razu. Limit czasu i odmowa serwera to już awaria.
+async function searchSource(source, text, signal) {
+  const limited = limitedSignal(SOURCE_TIMEOUT_MS, signal);
+  try {
+    return await source.search(text, limited);
+  } catch (error) {
+    if (limited.aborted || !(error instanceof TypeError)) throw error;
+    return source.search(text, limited);
+  }
+}
+
 const pausedSources = new Map(); // id źródła -> do kiedy je pomijamy
 
 // Pyta źródła po kolei, aż któreś potwierdzi hasło. Awaria jednego nie zatrzymuje następnych.
@@ -448,7 +459,7 @@ async function askSources(input, category, signal, onSource) {
       if (pausedSources.get(source.id) > Date.now()) continue;
       onSource?.(source.name);
       try {
-        page = pickPage(await source.search(input.trim(), limitedSignal(SOURCE_TIMEOUT_MS, signal)), inputKeys, source, category);
+        page = pickPage(await searchSource(source, input.trim(), signal), inputKeys, source, category);
       } catch {
         // Brak sieci, limit czasu, CORS albo zmiana w API. Przerwanie przez gracza to nie awaria źródła.
         if (!signal?.aborted) pausedSources.set(source.id, Date.now() + SOURCE_PAUSE_MS);

@@ -142,9 +142,9 @@ test("Wikipedia: wynik jest pamiętany, także negatywny, ale błąd sieci nie",
   assert.equal(miss.calls(), 1);
   const offline = wiki([], { fail: true });
   assert.equal((await offline.ask("youtuber", "Nikt Taki")).status, "error");
-  // Źródło, które zawiodło, ma minutę przerwy, żeby nie opóźniać każdej kolejnej próby.
+  // Zerwane połączenie jest ponawiane raz, a potem źródło ma minutę przerwy.
   await offline.ask("youtuber", "Nikt Taki");
-  assert.equal(offline.calls(), 1);
+  assert.equal(offline.calls(), 2);
 });
 
 test("Wikipedia: zablokowany albo uszkodzony localStorage nie psuje gry", async () => {
@@ -192,6 +192,15 @@ test("źródła: awaria jednego nie zatrzymuje następnych", async () => {
   assert.equal(entry.context, "Kanał Próbny - polski YouTuber od gier.");
   assert.equal(entry.url, "https://youtube.fandom.com/pl/wiki/Kana%C5%82_Pr%C3%B3bny");
   assert.match(entry.urlLabel, /YouTube Wiki/);
+});
+
+test("źródła: jedno zerwane połączenie nie skreśla źródła", async () => {
+  let first = true;
+  const { ask } = sources({ "pl.wikipedia.org": nothing, "youtube.fandom.com": () => {
+    if (first) { first = false; throw new TypeError("Failed to fetch"); }
+    return fandom("Kanał Próbny", CHANNEL, "Youtuberzy")();
+  } });
+  assert.equal((await ask("youtuber", "Kanał Próbny")).status, "ok");
 });
 
 test("źródła: gdy nic nie odpowiada, gra dostaje błąd, a nie wyjątek", async () => {
