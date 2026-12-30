@@ -18,7 +18,9 @@ Uruchamiaj polecenia z katalogu repozytorium (tego z `package.json`). Pipeline d
 - Ustaw `OPENAI_API_KEY` do ekstrakcji. Domyślny model to `gpt-4.1-nano`. Gdy porcja nie przejdzie walidacji odpowiedzi lub cytatu, pipeline ponawia tylko tę porcję przez `gpt-4.1-mini`. `OPENAI_MODEL` ustawia model główny, a `OPENAI_FALLBACK_MODEL` model awaryjny. Wartość `off` wyłącza model awaryjny. Oba modele muszą obsługiwać Chat Completions z JSON mode.
 - Ustaw `YOUTUBE_API_KEY` z włączonym YouTube Data API v3 do synchronizacji całych kanałów. Istniejący TXT można przeanalizować bez klucza YouTube.
 - Przy pobieraniu napisów zainstaluj lokalne zależności przez `transkrypcje/Instaluj-zaleznosci.cmd`. Przy dostarczonym lokalnym audio opcjonalnie zainstaluj Whisper CLI i FFmpeg. Domyślna transkrypcja działa lokalnie przez wielojęzyczny Whisper `tiny`. Przy słabej jakości użyj `transcribe-local --model base` lub ustaw `WHISPER_MODEL`.
-- Przy imporcie zainstaluj `psql`, ustaw `RESEARCH_DATABASE_URL` na adres bazy PostgreSQL 15+ i zastosuj schemat poniżej. Samodzielny importer PowerShell używa `DATABASE_URL`. Trzymaj klucze i adresy z hasłami w środowisku uruchomieniowym.
+- Przy imporcie ustaw `RESEARCH_DATABASE_URL` na adres bazy PostgreSQL 15+. Pipeline korzysta z Node.js i sterownika Neon z zależności projektu (`npm ci`). W środowisku bez sterownika może użyć `psql`. Samodzielny importer PowerShell używa `DATABASE_URL` i wymaga `psql`.
+- W lokalnym terminalu możesz uruchomić `python transkrypcje/pipeline.py configure-secrets`. Polecenie pyta o `OPENAI_API_KEY` i `RESEARCH_DATABASE_URL` bez echa, po czym zapisuje je w ignorowanym `.env.research.local` w katalogu repozytorium. To lokalny plik tekstowy. Chroń go tak jak inne sekrety i nie przesyłaj go innym osobom. Zmienne środowiskowe mają pierwszeństwo.
+- Zanim wyślesz transkrypty do modelu, uruchom `python transkrypcje/pipeline.py check-db`. Sprawdza połączenie i obecność funkcji importu.
 
 ```powershell
 psql -X -v ON_ERROR_STOP=1 --dbname $env:RESEARCH_DATABASE_URL -f db/research-schema.sql
@@ -84,3 +86,10 @@ python transkrypcje/pipeline.py queue-review 123 seria "Nazwa serii"
 ```
 
 Wybierz ID po sprawdzeniu dowodów i podaj kategorię z `data.js`. Polecenie przyjmuje obiekty z pełnego importu z dowodem zawierającym link YouTube. Następnie moderator używa istniejącego ekranu `/#moderacja`. Akceptacja zapisuje odpowiedź lub alias w `additions`, a status zgłoszenia można sprawdzić w `research.review_status`. Zamrożone edycje pozostają takie jak w dotychczasowym przepływie gry. Wspólną odpowiedź dla wzmianek z wielu filmów moderator wybiera przez wskazanie tej samej kanonicznej nazwy przy akceptacji. Lokalny wariant gry oparty na SQLite nie korzysta z mostu PostgreSQL.
+
+## Przekazanie pracy Dybale
+
+1. Claude Dybali otwiera repozytorium i ładuje [CLAUDE.md](CLAUDE.md) oraz [AGENTS.md](AGENTS.md).
+2. Gdy dostanie linki do kanałów, przygotowuje je do uruchomienia lokalnego albo wykonuje `sync --discover-only` ze swoim kluczem YouTube. Eksperymenty bez kluczy może przeprowadzać na przykładowym TXT i podstawionych odpowiedziach modelu.
+3. Antoni uruchamia analizę płatną i import na swoim komputerze. Jeśli Neon jest już dostępny przez autoryzowany konektor, do lokalnej ekstrakcji wystarczy `python transkrypcje/pipeline.py configure-secrets --openai-only`. Samodzielne polecenie `import-transcripts` wymaga też lokalnego `RESEARCH_DATABASE_URL`.
+4. Wynik przekazywany drugiej osobie zawiera komendy i status zadania, liczbę importów, opcjonalne ID oraz błędy z pominięciem danych uwierzytelniających. Plik `.env.research.local` pozostaje na komputerze właściciela.

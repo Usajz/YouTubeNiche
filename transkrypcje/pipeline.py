@@ -1,6 +1,7 @@
 import argparse
 import base64
 import hashlib
+from getpass import getpass
 import json
 import os
 from itertools import islice
@@ -19,6 +20,8 @@ from transkrypcje import OUTPUT, TRANSCRIPT_FORMAT, save_transcript, video_id
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_STATE = ROOT / ".pipeline"
+SECRETS_PATH = ROOT.parent / ".env.research.local"
+RESEARCH_SECRET_NAMES = ("OPENAI_API_KEY", "RESEARCH_DATABASE_URL")
 DEFAULT_MODEL = "gpt-4.1-nano"
 QUALITY_MODEL = "gpt-4.1-mini"
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -53,6 +56,34 @@ def required_env(name):
     if not value:
         raise ValueError(f"Ustaw {name}.")
     return value
+
+
+def load_research_env():
+    if not SECRETS_PATH.is_file():
+        return
+    for line in SECRETS_PATH.read_text(encoding="utf-8-sig").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.strip() in RESEARCH_SECRET_NAMES:
+            os.environ.setdefault(name.strip(), value.strip())
+
+
+def configure_secrets(*, openai_only=False):
+    if not sys.stdin.isatty():
+        raise ValueError("Uruchom configure-secrets w lokalnym interaktywnym terminalu.")
+    if SECRETS_PATH.is_file():
+        raise ValueError(f"{SECRETS_PATH.name} już istnieje. Edytuj go lokalnie.")
+    names = ("OPENAI_API_KEY",) if openai_only else RESEARCH_SECRET_NAMES
+    values = {name: getpass(f"{name}: ").strip() for name in names}
+    if not values["OPENAI_API_KEY"].startswith("sk-"):
+        raise ValueError("OPENAI_API_KEY powinien zaczynać się od sk-.")
+    if not openai_only:
+        url = urlsplit(values["RESEARCH_DATABASE_URL"])
+        if url.scheme not in {"postgres", "postgresql"} or not url.hostname or not url.password:
+            raise ValueError("Wklej pełny adres połączenia PostgreSQL z panelu Neon.")
+    with SECRETS_PATH.open("x", encoding="utf-8") as file:
+        for name, value in values.items():
+            file.write(f"{name}={value}\n")
+    print(f"Ustawiono dane w {SECRETS_PATH.name}.")
 
 
 def request_json(url, *, body=None, headers=None, retries=2):
@@ -372,15 +403,21 @@ def build_package(filename, url, records, failed):
 
 def postgres_scalar(sql):
     database_url = required_env("RESEARCH_DATABASE_URL")
-    if not shutil.which("psql"):
-        raise ValueError("Brakuje psql w PATH.")
-    result = subprocess.run(
-        ["psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "--dbname", database_url],
-        input=sql.encode("ascii"), stdout=subprocess.PIPE, timeout=120,
-        check=True,
-    )
+    if shutil.which("node") and (ROOT.parent / "node_modules" / "@neondatabase" / "serverless").is_dir():
+        command = ["node", str(ROOT / "neon-query.mjs")]
+    elif shutil.which("psql"):
+        command = ["psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "--dbname", database_url]
+    else:
+        raise ValueError("Potrzebny psql albo Node.js z zależnościami projektu (npm ci).")
+    try:
+        result = subprocess.run(
+            command, input=sql.encode("ascii"), capture_output=True, timeout=120, check=True,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Minął limit czasu zapytania PostgreSQL.") from None
+    except subprocess.CalledProcessError:
+        raise RuntimeError("Zapytanie PostgreSQL nie powiodło się. Sprawdź adres, schemat i uprawnienia roli.") from None
     return int(result.stdout.strip())
-
 
 def import_package(path, identifier=None):
     payload = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -587,6 +624,9 @@ def main():
     retry = commands.add_parser("retry-failed")
     retry.add_argument("--to-db", action="store_true")
     commands.add_parser("status")
+    secrets = commands.add_parser("configure-secrets", help="Wprowadź sekrety lokalnie bez echa.")
+    secrets.add_argument("--openai-only", action="store_true", help="Zapisz tylko klucz OpenAI.")
+    commands.add_parser("check-db", help="Sprawdź połączenie i obecność funkcji importu.")
     importer = commands.add_parser("import-json", help="Zaimportuj gotową paczkę JSON v1.")
     importer.add_argument("package", type=Path)
     review = commands.add_parser("queue-review", help="Dodaj pozycję do panelu moderacji gry.")
@@ -598,6 +638,16 @@ def main():
     local.add_argument("--source", required=True)
     local.add_argument("--model", default=os.getenv("WHISPER_MODEL") or "tiny")
     args = parser.parse_args()
+    if args.command == "configure-secrets":
+        configure_secrets(openai_only=args.openai_only)
+        return 0
+    load_research_env()
+    if args.command == "check-db":
+        ready = postgres_scalar("SELECT (to_regprocedure('research.import_video(jsonb,text,text)') IS NOT NULL)::int;")
+        if not ready:
+            raise ValueError("Połączenie działa, ale brakuje funkcji research.import_video.")
+        print("Połączenie z PostgreSQL działa. Schemat research gotowy.")
+        return 0
     state = args.state_dir.resolve()
     video_jobs = state / "videos"
 
@@ -613,8 +663,6 @@ def main():
     if args.command == "import-transcripts":
         if not args.directory.is_dir():
             raise ValueError("Nie znaleziono katalogu transkryptów.")
-        if not shutil.which("psql"):
-            raise ValueError("Brakuje psql w PATH.")
         required_env("RESEARCH_DATABASE_URL")
         paths = sorted(path for path in args.directory.glob("*.txt") if path.is_file())
         if not paths:
