@@ -1,28 +1,21 @@
 param(
     [Parameter(Mandatory)]
-    [string] $JsonPath
+    [string] $JsonPath,
+    [Parameter(Mandatory)]
+    [string] $TranscriptPath
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $env:DATABASE_URL) {
-    throw 'Ustaw zmienną DATABASE_URL z adresem PostgreSQL.'
-}
-
-$file = Get-Item -LiteralPath $JsonPath
-$utf8 = [System.Text.UTF8Encoding]::new($false, $true)
-$json = [System.IO.File]::ReadAllText($file.FullName, $utf8)
-$payload = [Convert]::ToBase64String($utf8.GetBytes($json))
-$filename = [Convert]::ToBase64String($utf8.GetBytes($file.Name))
-
-@"
-\set payload $payload
-\set filename $filename
-SELECT research.import_json(
-    convert_from(decode(:'payload', 'base64'), 'UTF8')::jsonb,
-    convert_from(decode(:'filename', 'base64'), 'UTF8')
-) AS import_id;
-"@ | psql -X -v ON_ERROR_STOP=1 --dbname $env:DATABASE_URL
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Import PostgreSQL zakończył się błędem (kod $LASTEXITCODE)."
+$previousResearchUrl = $env:RESEARCH_DATABASE_URL
+try {
+    if (-not $env:RESEARCH_DATABASE_URL -and $env:DATABASE_URL) {
+        $env:RESEARCH_DATABASE_URL = $env:DATABASE_URL
+    }
+    $pipeline = Join-Path $PSScriptRoot '../transkrypcje/pipeline.py'
+    python -X utf8 $pipeline import-json $JsonPath --transcript $TranscriptPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Import PostgreSQL zakończył się błędem (kod $LASTEXITCODE)."
+    }
+} finally {
+    $env:RESEARCH_DATABASE_URL = $previousResearchUrl
 }

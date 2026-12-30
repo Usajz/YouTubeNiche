@@ -23,6 +23,7 @@ DEFAULT_STATE = ROOT / ".pipeline"
 SECRETS_PATH = ROOT.parent / ".env.research.local"
 RESEARCH_SECRET_NAMES = ("OPENAI_API_KEY", "RESEARCH_DATABASE_URL")
 DEFAULT_MODEL = "gpt-4.1-nano"
+DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct"
 QUALITY_MODEL = "gpt-4.1-mini"
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 CHANNEL_ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
@@ -86,12 +87,12 @@ def configure_secrets(*, openai_only=False):
     print(f"Ustawiono dane w {SECRETS_PATH.name}.")
 
 
-def request_json(url, *, body=None, headers=None, retries=2):
+def request_json(url, *, body=None, headers=None, retries=2, timeout=120):
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
     request = Request(url, data=data, headers=headers or {})
     for attempt in range(retries + 1):
         try:
-            with urlopen(request, timeout=120) as response:
+            with urlopen(request, timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as error:
             status = error.code
@@ -209,27 +210,140 @@ def digest(*values):
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def extract_chunk(text, model, prompt):
-    payload = {
-        "model": model,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": text},
-        ],
+def ollama_enabled():
+    return os.getenv("RESEARCH_MODEL_PROVIDER", "openai") == "ollama"
+
+
+def require_model_access():
+    if not ollama_enabled():
+        required_env("OPENAI_API_KEY")
+
+
+def indexed_evidence(text):
+    # Short numbered spans let a small model point at the source without copying it.
+    spans = {}
+    word_matches = list(re.finditer(r"\S+", text))
+    for offset in range(0, len(word_matches), 22):
+        group = word_matches[offset:offset + 22]
+        spans[len(spans) + 1] = (group[0].start(), group[-1].end())
+    annotated = "\n".join(f"[{number}] {text[start:end]}" for number, (start, end) in spans.items())
+    return annotated, spans
+
+
+def ollama_evidence(text, spans, reference):
+    match = re.fullmatch(r"(\d+)(?:\s*[-–]\s*(\d+))?", reference.strip())
+    if not match:
+        raise ValueError("Oczekiwano numeru fragmentu dowodu.")
+    first_number = int(match[1])
+    last_number = int(match[2]) if match[2] else first_number
+    if first_number not in spans or last_number not in spans or not 0 <= last_number - first_number <= 2:
+        raise ValueError("Model wskazał fragment dowodu poza zakresem.")
+    return text[spans[first_number][0]:spans[last_number][1]]
+
+
+def ollama_fact_schema(spans):
+    examples = [
+        str(start) if start == end else f"{start}-{end}"
+        for start in spans
+        for end in range(start, min(start + 3, len(spans) + 1))
+    ]
+    common_fields = {
+        "obiekt": {"type": "string"},
+        "wartosc": {"type": ["string", "number", "boolean", "object"]},
+        "cytat": {"type": "string", "enum": examples},
+        "twierdzenie": {"type": "string"},
+        "niepewnosc": {"type": ["string", "null"]},
     }
-    response = request_json(
-        "https://api.openai.com/v1/chat/completions",
-        body=payload,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + required_env("OPENAI_API_KEY"),
-        },
-    )
-    choice = response["choices"][0]
-    if choice["finish_reason"] != "stop" or not choice["message"].get("content"):
-        raise ValueError("Model nie zwrócił kompletnego wyniku.")
-    records = json.loads(choice["message"]["content"]).get("fakty")
+    records = []
+    for section, allowed in FIELDS.items():
+        fields = {
+            "sekcja": {"type": "string", "enum": [section]},
+            "pole": {"type": "string", "enum": ["inne", *(
+                field.removesuffix("[]") for field in allowed.split()
+            )]},
+            **common_fields,
+        }
+        records.append({
+            "type": "object", "properties": fields, "required": list(fields),
+            "additionalProperties": False,
+        })
+    return {
+        "type": "object",
+        "properties": {"fakty": {"type": "array", "items": {"anyOf": records}}},
+        "required": ["fakty"],
+        "additionalProperties": False,
+    }
+
+
+def extract_chunk(text, model, prompt):
+    spans = None
+    if ollama_enabled():
+        body, spans = indexed_evidence(text)
+        prompt = re.sub(
+            r"(?m)^- cytat: .*",
+            '- cytat: numer dowodu jako tekst, np. "7" lub "7-9". Wskaż 1–3 '
+            'sąsiednie fragmenty. Użyj etykiet w nawiasach kwadratowych.',
+            prompt,
+        )
+        prompt = prompt.replace(
+            '"cytat":"u Carola Daily codziennie musiał być film."',
+            '"cytat":"7-8"',
+        )
+        prompt += (
+            '\nPriorytet: nazwy osób, pseudonimy i nazwy projektów. Zapisz je jako pierwsze. '
+            'Pomiń rozmowy o życiu prywatnym bez związku z twórczością i ogólne dygresje. '
+            'Pola dobieraj z listy dla danej sekcji. Każdy cytat ma potwierdzać konkretne twierdzenie. '
+            'Przykład nazwy: {"sekcja":"tworcy","obiekt":"Jan Testowy","pole":"nazwa",'
+            '"wartosc":"Jan Testowy","cytat":"3","twierdzenie":"Wymieniono Jana Testowego.",'
+            '"niepewnosc":null}.'
+        )
+    else:
+        body = text
+    messages = [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": body},
+    ]
+    if spans is not None:
+        response = request_json(
+            "http://127.0.0.1:11434/api/chat",
+            body={
+                "model": model, "messages": messages, "stream": False,
+                "format": ollama_fact_schema(spans), "think": False,
+                "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 4250},
+            },
+            headers={"Content-Type": "application/json"},
+            retries=0, timeout=300,
+        )
+        if not response.get("done") or response.get("done_reason") != "stop":
+            raise ValueError("Ollama nie zakończyła odpowiedzi poprawnie.")
+        content = response["message"].get("content")
+        usage = {
+            "prompt_tokens": response.get("prompt_eval_count", 0),
+            "completion_tokens": response.get("eval_count", 0),
+        }
+        usage["total_tokens"] = sum(usage.values())
+    else:
+        response = request_json(
+            "https://api.openai.com/v1/chat/completions",
+            body={"model": model, "response_format": {"type": "json_object"}, "messages": messages},
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + required_env("OPENAI_API_KEY"),
+            },
+        )
+        choice = response["choices"][0]
+        if choice["finish_reason"] != "stop":
+            raise ValueError("Model nie zwrócił kompletnego wyniku.")
+        content = choice["message"].get("content")
+        usage = response.get("usage", {})
+    if not content:
+        raise ValueError("Model zwrócił pustą odpowiedź.")
+    if spans is not None:
+        fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content.strip(), re.DOTALL | re.IGNORECASE)
+        if fenced:
+            content = fenced[1]
+    payload = json.loads(content)
+    records = payload.get("fakty") if isinstance(payload, dict) else None
     if not isinstance(records, list):
         raise ValueError("Oczekiwano tablicy fakty.")
     for record in records:
@@ -242,9 +356,15 @@ def extract_chunk(text, model, prompt):
             raise ValueError("Oczekiwano pojedynczej wartości lub obiektu udziału.")
         if not isinstance(record.get("niepewnosc"), (str, type(None))):
             raise ValueError("Nieprawidłowa niepewność.")
+        if spans is not None:
+            allowed = FIELDS.get(record["sekcja"], "").split()
+            field = record["pole"]
+            if not allowed or (field not in {"inne", *allowed} and f"{field}[]" not in allowed):
+                raise ValueError("Ollama przypisała fakt do pola spoza jego sekcji.")
+            record["cytat"] = ollama_evidence(text, spans, record["cytat"])
         if text.count(record["cytat"]) != 1:
             raise ValueError("Cytat musi wystąpić dosłownie i jednoznacznie w porcji.")
-    return {"records": records, "usage": response.get("usage", {})}
+    return {"records": records, "usage": usage}
 
 
 def build_package(filename, url, records, failed):
@@ -485,7 +605,125 @@ def find_video_import(identifier):
     return postgres_scalar(f"SELECT coalesce(research.find_video_import('{safe_video_id(identifier)}'), 0);")
 
 
+def validate_transcript_package(package, transcript):
+    url, text = transcript_text(transcript)
+    if not url:
+        raise ValueError("Transkrypt musi mieć źródło YouTube w pierwszym wierszu.")
+    identifier = video_id(url)
+    if not isinstance(package, dict) or type(package.get("schema_version")) is not int or package["schema_version"] != 1:
+        raise ValueError("Oczekiwano paczki JSON ze schema_version = 1.")
+    analysis = package.get("analiza")
+    if not isinstance(analysis, dict) or analysis.get("status") not in {"pelny", "czesciowy"}:
+        raise ValueError("Paczka musi wskazywać stan pelny albo czesciowy.")
+    if analysis.get("pliki") != [{"nazwa": transcript.name, "url": url}]:
+        raise ValueError("analiza.pliki musi wskazywać dokładnie podany TXT i URL z jego nagłówka.")
+    if package.get("decyzje_redakcyjne") != []:
+        raise ValueError("Decyzje redakcyjne zapisuje moderator poza paczką z czatu.")
+    records = {}
+    source_ids = set()
+    for section in ARRAY_SECTIONS:
+        items = package.get(section)
+        if not isinstance(items, list):
+            raise ValueError(f"Oczekiwano tablicy {section}.")
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+                raise ValueError(f"Brak ID w sekcji {section}.")
+            item_id = item["id"]
+            if item_id in records or item_id in source_ids:
+                raise ValueError(f"Powtórzone ID: {item_id}.")
+            if section == "zrodla":
+                source_ids.add(item_id)
+            else:
+                records[item_id] = item
+    if not source_ids:
+        raise ValueError("Paczka nie zawiera cytatów do zweryfikowania.")
+
+    def check_references(value):
+        if isinstance(value, list):
+            for entry in value:
+                check_references(entry)
+        elif isinstance(value, dict):
+            for field, entry in value.items():
+                if field == "dowody":
+                    if not isinstance(entry, list) or not all(
+                        isinstance(ref, str) and ref in source_ids for ref in entry
+                    ):
+                        raise ValueError("Pole dowody wskazuje nieznane źródło.")
+                elif field in REFERENCES and entry is not None:
+                    references = entry if isinstance(entry, list) else [entry]
+                    if not all(isinstance(ref, str) and ref in records for ref in references):
+                        raise ValueError(f"Pole {field} wskazuje nieznany obiekt.")
+                else:
+                    check_references(entry)
+
+    def field_exists(item, path):
+        for part in path.split("."):
+            match = re.fullmatch(r"([a-z_]+)((?:\[\d+\])*)", part)
+            if not match or not isinstance(item, dict) or match[1] not in item:
+                return False
+            item = item[match[1]]
+            for index in map(int, re.findall(r"\[(\d+)\]", match[2])):
+                if not isinstance(item, list) or index >= len(item):
+                    return False
+                item = item[index]
+        return item is not None
+
+    def object_evidence(item):
+        if isinstance(item, list):
+            return {ref for entry in item for ref in object_evidence(entry)}
+        if isinstance(item, dict):
+            return set(item.get("dowody", [])) | {
+                ref for field, entry in item.items() if field != "dowody"
+                for ref in object_evidence(entry)
+            }
+        return set()
+
+    check_references(list(records.values()))
+    cited_objects = set()
+    normalized_text = " ".join(text.split())
+    for source in package["zrodla"]:
+        fragment = source.get("fragment")
+        if source.get("url") != url or source.get("plik") != transcript.name:
+            raise ValueError(f"{source['id']}: cytat wskazuje inny plik lub URL.")
+        if not isinstance(fragment, str) or not fragment.strip() or " ".join(fragment.split()) not in normalized_text:
+            raise ValueError(f"{source['id']}: cytat nie występuje dosłownie w transkrypcie.")
+        claims = source.get("potwierdza")
+        if not isinstance(claims, list) or not claims:
+            raise ValueError(f"{source['id']}: brak listy twierdzeń.")
+        for claim in claims:
+            if not isinstance(claim, dict):
+                raise ValueError(f"{source['id']}: błędne twierdzenie.")
+            object_id = claim.get("obiekt_id")
+            field = claim.get("pole")
+            statement = claim.get("twierdzenie")
+            item = records.get(object_id) if isinstance(object_id, str) else None
+            if item is None or not isinstance(field, str) or not field_exists(item, field):
+                raise ValueError(f"{source['id']}: twierdzenie wskazuje brakujący obiekt lub pole.")
+            if not isinstance(statement, str) or not statement.strip() or source["id"] not in object_evidence(item):
+                raise ValueError(f"{source['id']}: niekompletne twierdzenie lub brak odwołania do dowodu.")
+            cited_objects.add(object_id)
+    if set(records) != cited_objects:
+        raise ValueError("Paczka zawiera obiekty bez twierdzenia powiązanego z cytatem.")
+    return url, text, identifier
+
+
+def import_reviewed_package(package_path, transcript):
+    package = read_json(package_path)
+    url, text, identifier = validate_transcript_package(package, transcript)
+    if package["analiza"]["status"] != "pelny":
+        raise ValueError("Import i oznaczenie nagłówka wymagają paczki ze statusem pelny.")
+    # Import the exact validated document, even if the original JSON changes in the meantime.
+    with TemporaryDirectory() as temporary:
+        validated = Path(temporary) / package_path.name
+        write_json(validated, package)
+        import_id = import_package(validated, identifier)
+    mark_imported(transcript, url, text, identifier, import_id)
+    return import_id
+
+
 def analyze(path, job_dir, *, to_db=False):
+    if to_db and ollama_enabled():
+        raise ValueError("Ollama to tryb eksperymentalny. Użyj go do analizy bez automatycznego importu.")
     url, text = transcript_text(path)
     identifier = None
     if to_db:
@@ -501,13 +739,18 @@ def analyze(path, job_dir, *, to_db=False):
             }
             write_json(job_dir / "analysis.json", state)
             return state
-        required_env("OPENAI_API_KEY")
-    model = os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
-    fallback = os.getenv("OPENAI_FALLBACK_MODEL", QUALITY_MODEL if model == DEFAULT_MODEL else "")
+        require_model_access()
+    provider = "ollama" if ollama_enabled() else "openai"
+    if provider == "ollama":
+        model = os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+        fallback = ""
+    else:
+        model = os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
+        fallback = os.getenv("OPENAI_FALLBACK_MODEL", QUALITY_MODEL if model == DEFAULT_MODEL else "")
     if fallback == "off":
         fallback = ""
     prompt = PROMPT_PATH.read_text(encoding="utf-8") + "\n" + json.dumps(FIELDS, ensure_ascii=False)
-    version = digest(url, text, model, fallback, prompt, "pipeline-v1")
+    version = digest(url, text, provider, model, fallback, prompt, "pipeline-v6")
     run_dir = job_dir / version
     records, failed, usage = [], [], {}
     models_used = {}
@@ -516,6 +759,8 @@ def analyze(path, job_dir, *, to_db=False):
         try:
             result = read_json(cache)
             if result is None:
+                if provider == "ollama":
+                    print(f"Ollama: porcja {number}, model {model}", file=sys.stderr, flush=True)
                 try:
                     result = {**extract_chunk(chunk, model, prompt), "model": model}
                 except (ValueError, KeyError) as error:
@@ -531,7 +776,9 @@ def analyze(path, job_dir, *, to_db=False):
                     usage[key] = usage.get(key, 0) + value
         except (ValueError, KeyError, RuntimeError, OSError) as error:
             failed.append(f"Porcja {number}: {error}. Wznów od: {chunk[:90]}")
-            if not os.getenv("OPENAI_API_KEY") or str(error).endswith(("HTTP 401", "HTTP 403", "HTTP 429")):
+            if provider == "ollama":
+                print(f"Porcja {number}: {error}", file=sys.stderr, flush=True)
+            if (not ollama_enabled() and not os.getenv("OPENAI_API_KEY")) or str(error).endswith(("HTTP 401", "HTTP 403", "HTTP 429")):
                 break
     package = build_package(path.name, url, records, failed)
     package_path = run_dir / "package.json"
@@ -539,7 +786,7 @@ def analyze(path, job_dir, *, to_db=False):
     state = {
         "status": "czesciowy" if failed else "pelny",
         "transcript": str(path.resolve()), "package": str(package_path.resolve()),
-        "model": model, "fallback_model": fallback or None,
+        "provider": provider, "model": model, "fallback_model": fallback or None,
         "chunks_by_model": models_used, "usage": usage, "errors": failed,
     }
     write_json(job_dir / "analysis.json", state)
@@ -627,8 +874,12 @@ def main():
     secrets = commands.add_parser("configure-secrets", help="Wprowadź sekrety lokalnie bez echa.")
     secrets.add_argument("--openai-only", action="store_true", help="Zapisz tylko klucz OpenAI.")
     commands.add_parser("check-db", help="Sprawdź połączenie i obecność funkcji importu.")
-    importer = commands.add_parser("import-json", help="Zaimportuj gotową paczkę JSON v1.")
+    validator = commands.add_parser("validate-json", help="Sprawdź paczkę i cytaty bez połączenia z bazą.")
+    validator.add_argument("package", type=Path)
+    validator.add_argument("--transcript", required=True, type=Path)
+    importer = commands.add_parser("import-json", help="Sprawdź i zaimportuj gotową, przejrzaną paczkę JSON v1.")
     importer.add_argument("package", type=Path)
+    importer.add_argument("--transcript", required=True, type=Path)
     review = commands.add_parser("queue-review", help="Dodaj pozycję do panelu moderacji gry.")
     review.add_argument("entity_id", type=int)
     review.add_argument("category")
@@ -658,7 +909,12 @@ def main():
         print(transcribe_local(args.audio, args.source, OUTPUT, args.model))
         return 0
     if args.command == "import-json":
-        print(f"import_id={import_package(args.package)}")
+        print(f"import_id={import_reviewed_package(args.package, args.transcript)}")
+        return 0
+    if args.command == "validate-json":
+        package = read_json(args.package)
+        _, _, identifier = validate_transcript_package(package, args.transcript)
+        print(f"video_id={identifier}; status={package['analiza']['status']}; dowody={len(package['zrodla'])}")
         return 0
     if args.command == "import-transcripts":
         if not args.directory.is_dir():
@@ -722,7 +978,7 @@ def main():
             or (args.to_db and not read_json(path.with_name("job.json"), {}).get("import_id"))
         ]
     if not args.to_db:
-        required_env("OPENAI_API_KEY")
+        require_model_access()
     if args.to_db:
         required_env("RESEARCH_DATABASE_URL")
     failed = False
