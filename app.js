@@ -286,6 +286,41 @@ async function askWikipedia(input, category, signal) {
 }
 
 /* ============================================================
+   Opcjonalny serwer z folderu backend/ (AI i zgłoszenia)
+   ============================================================ */
+
+// Adres Cloudflare Workera, np. "https://kafejka.twoja-nazwa.workers.dev".
+// Pusty = serwer wyłączony, a gra działa w całości w przeglądarce. Nigdy nie wpisuj tu klucza API.
+const BACKEND_URL = "";
+const BACKEND_TIMEOUT_MS = 30000;  // AI szuka w sieci, więc to trwa dłużej niż Wikipedia
+
+async function backendRequest(path, payload, signal) {
+  const response = await fetch(BACKEND_URL.replace(/\/+$/, "") + path, {
+    method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  if (!response.ok) throw new Error(`Serwer: ${response.status}`);
+  return response.json();
+}
+
+// Zwraca to samo co askWikipedia: { status: "ok", entry } | { status: "none" } | { status: "error" }
+async function askBackend(input, category, signal) {
+  try {
+    const found = await backendRequest("/sprawdz", { category: category.id, answer: input }, signal);
+    if (!found.ok) return { status: "none" };
+    // AI mogło podać pełną nazwę hasła, które już mamy. Wtedy liczą się punkty z bazy.
+    const known = findAnswer(found.name, category);
+    if (known.status === "ok" && known.score === 3) return { status: "ok", entry: known.entry };
+    return { status: "ok", entry: {
+      answer: found.name, aliases: [], tags: ["spoza bazy"], points: EXTERNAL_POINTS, context: shortText(found.context),
+      popularitySource: `Hasła nie ma w bazie, więc dostajesz stałą stawkę ${EXTERNAL_POINTS} pkt.`,
+      url: found.source, urlLabel: "Źródło znalezione przez AI"
+    } };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+/* ============================================================
    Funkcje pomocnicze
    ============================================================ */
 
@@ -394,12 +429,6 @@ function setMessage(node, text, warn = false) {
   node.classList.toggle("warn", warn);
 }
 
-function updateDepth() {
-  const played = game.results.length;
-  const depth = played ? totalScore() / (played * MAX_POINTS) : 0;
-  document.body.style.setProperty("--depth", depth.toFixed(3));
-}
-
 function renderHud(roundNumber) {
   $("hud-round").textContent = `Runda ${roundNumber} z ${game.categories.length}`;
   $("hud-score").textContent = totalScore();
@@ -419,13 +448,13 @@ function startGame(rounds, useTimer, useWiki) {
   game.results = [];
   game.useTimer = useTimer;
   game.useWiki = useWiki;
-  updateDepth();
-  showScreen("game");
   startRound();
 }
 
 function startRound() {
   const category = currentCategory();
+  const rideTime = kafejka.goToRound(roundIndex(), game.categories.length);
+  showScreen("game");
   game.phase = "question";
   renderHud(roundIndex() + 1);
 
@@ -435,11 +464,12 @@ function startRound() {
   $("view-result").hidden = true;
   $("answer-input").value = "";
   setMessage($("message"), "");
+  $("report").hidden = true;
   $("timer").hidden = !game.useTimer;
-  window.scrollTo(0, 0);
   $("answer-input").focus({ preventScroll: true });
 
-  if (game.useTimer) startTimer();
+  // Jazda windą nie zabiera czasu na odpowiedź.
+  if (game.useTimer) startTimer(ROUND_SECONDS * 1000 + rideTime);
 }
 
 /* ---------- Timer ---------- */
@@ -459,7 +489,7 @@ function stopTimer() {
 }
 
 function tick() {
-  const left = Math.max(0, deadline - performance.now());
+  const left = Math.min(ROUND_SECONDS * 1000, Math.max(0, deadline - performance.now()));
   $("timer-fill").style.transform = `scaleX(${left / (ROUND_SECONDS * 1000)})`;
   $("timer-text").textContent = `${Math.ceil(left / 1000)} s`;
   $("timer").classList.toggle("low", left <= 5000);
@@ -493,7 +523,17 @@ function endWikiCheck() {
   $("answer-submit").disabled = false;
 }
 
-// Pyta Wikipedię o odpowiedź spoza bazy. Zegar w tym czasie stoi.
+// Przerywa zapytanie po czasie albo razem z sygnałem parent.
+function limitedSignal(milliseconds, parent) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), milliseconds);
+  parent?.addEventListener("abort", () => controller.abort());
+  return controller.signal;
+}
+
+const canCheckOutside = (category) => Boolean(WIKI_RULES[category.id] || BACKEND_URL);
+
+// Pyta Wikipedię, a potem opcjonalny serwer, o odpowiedź spoza bazy. Zegar w tym czasie stoi.
 async function checkOutsideBase(value) {
   const check = new AbortController();
   wikiCheck = check;
@@ -501,12 +541,19 @@ async function checkOutsideBase(value) {
   stopTimer();
   $("answer-input").readOnly = true;
   $("answer-submit").disabled = true;
-  setMessage($("message"), `Nie ma w bazie: „${value}”. Sprawdzam w Wikipedii…`);
-
-  const timeout = setTimeout(() => check.abort(), WIKI_TIMEOUT_MS);
-  const found = await askWikipedia(value, currentCategory(), check.signal);
-  clearTimeout(timeout);
-  if (wikiCheck !== check) return; // runda pominięta w trakcie sprawdzania
+  const category = currentCategory();
+  let found = { status: "unsupported" };
+  if (WIKI_RULES[category.id]) {
+    setMessage($("message"), `Nie ma w bazie: „${value}”. Sprawdzam w Wikipedii…`);
+    found = await askWikipedia(value, category, limitedSignal(WIKI_TIMEOUT_MS, check.signal));
+    if (wikiCheck !== check) return; // runda pominięta w trakcie sprawdzania
+  }
+  const checkedWiki = found.status === "none";
+  if (BACKEND_URL && found.status !== "ok") {
+    setMessage($("message"), `Nie ma w bazie: „${value}”. AI szuka potwierdzenia w sieci…`);
+    found = await askBackend(value, category, limitedSignal(BACKEND_TIMEOUT_MS, check.signal));
+    if (wikiCheck !== check) return;
+  }
 
   endWikiCheck();
   if (found.status === "ok") {
@@ -514,9 +561,35 @@ async function checkOutsideBase(value) {
     return;
   }
   if (game.useTimer) startTimer(timeLeft);
-  rejectAnswer(found.status === "error"
-    ? `Nie ma w bazie: „${value}”. Nie udało się połączyć z Wikipedią, ale możesz grać dalej.`
-    : `Nie ma w bazie: „${value}”, Wikipedia też tego nie potwierdza. Możesz próbować dalej.`);
+  if (found.status === "error") {
+    rejectAnswer(`Nie ma w bazie: „${value}”. Nie udało się połączyć ${BACKEND_URL ? "z serwerem" : "z Wikipedią"}, ale możesz grać dalej.`);
+  } else {
+    rejectAnswer(`Nie ma w bazie: „${value}”, ${checkedWiki ? "Wikipedia" : "AI"} też tego nie potwierdza. Możesz próbować dalej.`);
+  }
+  offerReport(value);
+}
+
+// Zgłaszanie braku w trybie losowym działa tylko z serwerem. Daily ma własne zgłoszenia.
+function offerReport(value) {
+  if (!BACKEND_URL) return;
+  $("report").dataset.answer = value;
+  $("report").disabled = false;
+  $("report").hidden = false;
+}
+
+async function sendReport() {
+  const button = $("report");
+  const round = roundIndex();
+  button.disabled = true;
+  let text = "Zgłoszenie wysłane. Dzięki!";
+  try {
+    await backendRequest("/zglos", { category: currentCategory().id, answer: button.dataset.answer }, limitedSignal(10000));
+  } catch {
+    text = "Nie udało się wysłać zgłoszenia. Spróbuj ponownie później.";
+  }
+  if (round !== roundIndex()) return; // gracz jest już w innej rundzie
+  button.hidden = true;
+  setMessage($("message"), text);
 }
 
 function submitAnswer() {
@@ -539,10 +612,11 @@ function submitAnswer() {
 
   if (found.status === "ambiguous") {
     rejectAnswer(`„${value}” pasuje do kilku odpowiedzi. Napisz dokładniej.`);
-  } else if (game.useWiki && WIKI_RULES[currentCategory().id]) {
+  } else if (game.useWiki && canCheckOutside(currentCategory())) {
     checkOutsideBase(value);
   } else {
     rejectAnswer(`Nie ma w bazie: „${value}”. Możesz próbować dalej.`);
+    offerReport(value);
   }
 }
 
@@ -554,7 +628,6 @@ function finishRound(entry, missLabel = "Runda pominięta") {
   const category = currentCategory();
   const points = entry ? entry.points : 0;
   game.results.push({ category, entry, points });
-  updateDepth();
   renderHud(game.results.length);
   renderResult(category, entry, points, missLabel);
 }
@@ -579,11 +652,11 @@ function renderResult(category, entry, points, missLabel) {
   $("result-source").textContent = entry ? `Skąd te punkty? ${entry.popularitySource}` : "";
   $("result-source").hidden = !entry;
   if (entry?.url) {
-    const link = el("a", "", "Artykuł w Wikipedii");
+    const link = el("a", "", entry.urlLabel ?? "Artykuł w Wikipedii");
     link.href = entry.url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    $("result-source").append(" ", link, " (opis na licencji CC BY-SA 4.0).");
+    $("result-source").append(" ", link, entry.urlLabel ? "." : " (opis na licencji CC BY-SA 4.0).");
   }
   renderTags($("result-tags"), entry ? tagsOf(entry, category) : []);
 
@@ -687,6 +760,8 @@ $("answer-form").addEventListener("submit", (event) => {
   submitAnswer();
 });
 
+$("report").addEventListener("click", sendReport);
+
 $("skip").addEventListener("click", () => finishRound(null));
 
 $("next").addEventListener("click", (event) => {
@@ -699,9 +774,9 @@ $("next").addEventListener("click", (event) => {
 $("share").addEventListener("click", shareResult);
 
 $("again").addEventListener("click", () => {
+  kafejka.goToStart();
   game.phase = "start";
   game.results = [];
-  updateDepth();
   showScreen("start");
 });
 

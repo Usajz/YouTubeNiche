@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jak głęboko w polskim internecie jesteś?</title>
   <meta name="description" content="Gra o polskim internecie: im bardziej niszowa odpowiedź, tym więcej punktów. Pasty, dramy, virale, fora i legendy YouTube'a.">
-  <meta name="theme-color" content="#1b4663">
+  <meta name="theme-color" content="#120d24">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="pl_PL">
   <meta property="og:title" content="Jak głęboko w polskim internecie jesteś?">
@@ -13,32 +13,30 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a5680'/%3E%3Crect x='13' y='4' width='6' height='7' fill='%2379bdf0'/%3E%3Crect x='13' y='11' width='6' height='6' fill='%237fcf86'/%3E%3Crect x='13' y='17' width='6' height='5' fill='%23f6cf4f'/%3E%3Crect x='13' y='22' width='6' height='6' fill='%23c39bf0'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <script src="data.js" defer></script>
+  <script src="kafejka.js" defer></script>
   <script src="app.js" defer></script>
   <script src="daily.js" defer></script>
 </head>
 <body>
-  <main id="app">
+  <div id="scena" class="scena">
+  <!-- Pokoje rysuje kafejka.js -->
+  <div id="szyb" class="szyb" aria-hidden="true"></div>
+
+  <header id="winda" class="winda" data-era="1">
+    <div class="winda-szyb" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b class="winda-kabina"></b></div>
+    <p class="winda-ekran"><span>Rok: <span id="winda-rok">~2026</span></span> <span class="winda-kreska" aria-hidden="true">|</span> <span id="winda-pietro">Parter</span></p>
+    <span class="winda-strzalka" aria-hidden="true"></span>
+    <p id="winda-era" class="winda-era">Stream room</p>
+  </header>
+
+  <main id="monitor" class="monitor" data-era="1">
+  <div class="ekran">
 
     <!-- START -->
-    <section id="screen-start" class="screen">
-      <h1 class="title">Jak głęboko w polskim internecie jesteś?</h1>
-      <p class="lead">Na każde pytanie jest wiele dobrych odpowiedzi. Im mniej osób zna Twoją, tym więcej punktów dostajesz.</p>
-
-      <div class="panel">
-        <h2 class="panel-bar">Przykład: polski YouTube</h2>
-        <div class="panel-body">
-          <div id="demo-gauge"></div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <h2 class="panel-bar">Daily</h2>
-        <div class="panel-body">
-          <p>Pięć kategorii dziennie. Każdy gra z tym samym zestawem pytań i punktacją.</p>
-          <button type="button" class="btn btn-main" id="daily-start">Zagraj w Daily</button>
-          <button type="button" class="btn" id="practice-start">Zagraj testowo</button>
-          <p id="daily-start-status" class="message" role="status"></p>
-        </div>
+    <section id="screen-start" class="screen screen-start">
+      <div class="intro">
+        <h1 class="title">Jak głęboko w polskim internecie jesteś?</h1>
+        <p class="lead">Na każde pytanie jest wiele dobrych odpowiedzi. Im mniej osób zna Twoją, tym więcej punktów dostajesz. W trakcie gry zjeżdżasz windą coraz niżej: od dzisiejszego stream roomu do internetu z lat 90.</p>
       </div>
 
       <form id="start-form" class="panel">
@@ -68,6 +66,27 @@
           <button type="submit" class="btn btn-main">Zacznij grę</button>
         </div>
       </form>
+
+      <div class="kolumna">
+        <div class="panel">
+          <h2 class="panel-bar">Daily</h2>
+          <div class="panel-body">
+            <p>Pięć kategorii dziennie. Każdy gra z tym samym zestawem pytań i punktacją.</p>
+            <div class="end-actions">
+              <button type="button" class="btn btn-main" id="daily-start">Zagraj w Daily</button>
+              <button type="button" class="btn" id="practice-start">Zagraj testowo</button>
+            </div>
+            <p id="daily-start-status" class="message" role="status"></p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-bar">Przykład: polski YouTube</h2>
+          <div class="panel-body">
+            <div id="demo-gauge"></div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- GRA -->
@@ -93,7 +112,10 @@
             <button type="submit" id="answer-submit" class="btn btn-main">Sprawdź</button>
           </form>
           <p id="message" class="message" role="status"></p>
-          <button type="button" id="skip" class="btn btn-quiet">Pomiń rundę</button>
+          <div class="round-actions">
+            <button type="button" id="skip" class="btn btn-quiet">Pomiń rundę</button>
+            <button type="button" id="report" class="btn" hidden>Zgłoś odpowiedź</button>
+          </div>
         </div>
 
         <div class="panel-body" id="view-result" hidden>
@@ -115,7 +137,7 @@
             <p id="best-context"></p>
             <p id="best-source" class="result-source"></p>
           </div>
-          <button type="button" id="next" class="btn btn-main"></button>
+          <button type="button" id="next" class="btn btn-main btn-wide"></button>
         </div>
       </article>
     </section>
@@ -134,7 +156,7 @@
             <button type="button" id="share" class="btn btn-main">Udostępnij wynik</button>
             <button type="button" id="again" class="btn">Zagraj ponownie</button>
           </div>
-          <p id="share-message" class="message" role="status"></p>
+          <p id="share-message" class="message message-short" role="status"></p>
           <textarea id="share-fallback" class="share-fallback" rows="5" readonly hidden aria-label="Tekst wyniku do skopiowania"></textarea>
         </div>
       </article>
@@ -156,13 +178,13 @@
             <label for="daily-answer" class="sr-only">Twoja odpowiedź</label>
             <input id="daily-answer" maxlength="80" placeholder="Twoja odpowiedź" spellcheck="false">
             <button type="submit" class="btn btn-main">Zatwierdź</button>
-            <button type="submit" id="daily-skip" class="btn">Pomiń</button>
+            <button type="submit" id="daily-skip" class="btn btn-skip">Pomiń</button>
           </form>
           <p id="daily-message" class="message" role="status"></p>
           <div id="daily-rejected"></div>
           <button type="button" class="btn" id="daily-share" hidden>Udostępnij wynik</button>
           <textarea id="daily-share-text" class="share-fallback" aria-label="Wynik do skopiowania" readonly hidden></textarea>
-          <ol id="daily-results"></ol>
+          <ol id="daily-results" class="results"></ol>
           <button type="button" class="btn" id="daily-back">Wróć do menu</button>
         </div>
       </article>
@@ -178,12 +200,15 @@
             <button type="submit" class="btn">Pokaż zgłoszenia</button>
           </form>
           <p id="moderation-status" class="message" role="status"></p>
-          <ol id="moderation-list"></ol>
+          <ol id="moderation-list" class="results"></ol>
         </div>
       </article>
     </section>
 
     <noscript><p class="lead">Ta gra wymaga włączonej obsługi JavaScriptu.</p></noscript>
+  </div>
+  <div class="obudowa" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
   </main>
+  </div>
 </body>
 </html>

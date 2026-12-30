@@ -213,3 +213,21 @@ test("Wikipedia: opisy skopiowane z prawdziwych odpowiedzi API (30 grudnia 2026)
 test("data.js udostępnia kategorie serwerowi (Daily i tryb testowy)", () => {
   assert.equal(require("../data.js").length, game.CATEGORIES.length);
 });
+
+/* ---------- Kafejka ---------- */
+
+test("czcionki mają pliki, a serwer i build publikują wszystko, czego używa strona", () => {
+  const { existsSync } = require("node:fs");
+  const needed = [...read("index.html").matchAll(/(?:src|href)="([\w./-]+\.(?:js|css))"/g)].map((match) => match[1]);
+  assert.ok(needed.includes("kafejka.js"));
+  for (const name of needed) {
+    assert.ok(read("scripts/build.js").includes(`"${name}"`), `build: ${name}`);
+    assert.ok(read("server.js").includes(`"/${name}"`), `serwer: ${name}`);
+  }
+  for (const [, name] of read("style.css").matchAll(/url\("(fonts\/[^"]+)"\)/g)) assert.ok(existsSync(join(__dirname, "..", name)), name);
+});
+
+test("w repozytorium nie ma adresu serwera ani klucza w kodzie strony", () => {
+  assert.match(app, /const BACKEND_URL = "[^"]*";/);
+  for (const name of ["app.js", "daily.js", "kafejka.js", "index.html"]) assert.doesNotMatch(read(name), /sk-ant-|github_pat_|ghp_/);
+});
