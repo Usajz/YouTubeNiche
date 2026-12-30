@@ -89,6 +89,7 @@ async function openGame(selectedMode) {
   $("daily-start-status").textContent = "";
   try {
     dailyState = await quizRequest("/api/" + selectedMode);
+    kafejka.goToRound(dailyState.results.length, dailyState.rounds);
     mode = selectedMode;
     $("daily-mode").textContent = mode === "daily" ? "Daily" : "Tryb testowy";
     dailyInput.value = "";
@@ -98,7 +99,8 @@ async function openGame(selectedMode) {
     dailyPanel.hidden = false;
     dailyMessage.textContent = "";
     renderDaily();
-    $("daily-question").focus();
+    window.scrollTo(0, 0);
+    $("daily-question").focus({ preventScroll: true });
   } catch (error) {
     $("daily-start-status").textContent = error.message;
   } finally {
@@ -111,6 +113,7 @@ dailyStart.addEventListener("click", () => openGame("daily"));
 practiceStart.addEventListener("click", () => openGame("practice"));
 
 $("daily-back").addEventListener("click", () => {
+  kafejka.goToStart();
   dailyPanel.hidden = true;
   $("screen-start").hidden = false;
   (mode === "daily" ? dailyStart : practiceStart).focus();
@@ -141,10 +144,12 @@ dailyForm.addEventListener("submit", async (event) => {
       dailyInput.select();
       return;
     }
+    kafejka.goToRound(dailyState.results.length, dailyState.rounds);
     $("daily-rejected").replaceChildren();
     dailyInput.value = "";
     renderDaily();
-    $("daily-question").focus();
+    window.scrollTo(0, 0);
+    $("daily-question").focus({ preventScroll: true });
     const result = dailyState.results.at(-1);
     dailyMessage.textContent = result.name
       ? result.name + " · +" + result.points + " pkt"

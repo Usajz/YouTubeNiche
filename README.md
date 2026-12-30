@@ -2,6 +2,27 @@
 
 Uruchom w katalogu gry poleceniem `node server.js` (Node.js 22.13+), potem otwórz [localhost:3000](http://localhost:3000). Serwer tworzy lokalną bazę SQLite. Możesz ustawić ścieżkę przez `QUIZ_DB`. Do uruchomienia losowego trybu wystarczy też bezpośrednio otworzyć `index.html`.
 
+## Wygląd: kafejka i winda
+
+Gra toczy się na ekranie monitora w kafejce internetowej. Po każdej rundzie winda zjeżdża piętro niżej, do tej samej kafejki kilka lat wcześniej. Przy 10 rundach piętro zmienia się co dwie rundy.
+
+| Era | Piętro | Lata | Klimat |
+|---|---|---|---|
+| 1 | Parter | 2020–2026 | stream room, neony |
+| 2 | −1 | 2015–2019 | YouTube, CS:GO, fotele gamingowe |
+| 3 | −2 | 2010–2014 | Minecraft, Kwejk, głośniki 2.1 |
+| 4 | −3 | 2005–2009 | piwnica, monitory CRT, kable |
+| 5 | −4 | 1995–2003 | Windows 95, modem, szum kineskopu |
+
+- Kolory i ramki interfejsu: bloki `[data-era="1"]`–`[data-era="5"]` na początku `style.css`.
+- Lata, nazwy pięter i rysunki pokoi: `kafejka.js`. Lista `ERAS` jest na górze, a rysunki w `rooms`.
+- Czcionki Jersey 20 i VT323 (licencja OFL, pełne polskie znaki) są w `fonts/`, więc strona nie łączy się z Google.
+- Przy systemowym ustawieniu ograniczenia ruchu piętra zmieniają się bez animacji.
+
+## Opcjonalny serwer AI i zgłoszeń
+
+Folder `backend/` zawiera gotowy Cloudflare Worker do trybu losowego: sprawdzanie niszowych odpowiedzi przez AI i zgłoszenia do GitHub Issues. Jest wyłączony, dopóki `BACKEND_URL` w `app.js` jest pusty. Instrukcja: [backend/README.md](backend/README.md).
+
 ## Daily
 
 Pięć kategorii dziennie według strefy Europe/Warsaw. Anonimowa sesja w ciasteczku pozwala wznowić grę. Rozpoznana odpowiedź lub wybranie pominięcia zamyka rundę. Nierozpoznaną odpowiedź można zgłosić i spróbować innego wpisu w tym samym pytaniu. Wynik można skopiować bez treści odpowiedzi.

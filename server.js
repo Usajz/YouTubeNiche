@@ -1,7 +1,7 @@
 "use strict";
 
 const http = require("node:http");
-const { readFileSync } = require("node:fs");
+const { readFileSync, readdirSync } = require("node:fs");
 const { join } = require("node:path");
 const { Readable } = require("node:stream");
 const { DatabaseSync } = require("node:sqlite");
@@ -39,8 +39,12 @@ const files = {
   "/app.js": ["app.js", "text/javascript"],
   "/daily.js": ["daily.js", "text/javascript"],
   "/data.js": ["data.js", "text/javascript"],
+  "/kafejka.js": ["kafejka.js", "text/javascript"],
   "/style.css": ["style.css", "text/css"]
 };
+for (const name of readdirSync(join(__dirname, "fonts"))) {
+  if (name.endsWith(".woff2")) files["/fonts/" + name] = ["fonts/" + name, "font/woff2"];
+}
 
 let pending = Promise.resolve();
 const server = http.createServer(async (request, response) => {
@@ -48,7 +52,7 @@ const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const file = Object.hasOwn(files, url.pathname) && files[url.pathname];
     if (request.method === "GET" && file) {
-      response.writeHead(200, { "Content-Type": file[1] + "; charset=utf-8", "Cache-Control": "no-cache" });
+      response.writeHead(200, { "Content-Type": file[1] + (file[1].startsWith("text/") ? "; charset=utf-8" : ""), "Cache-Control": "no-cache" });
       response.end(readFileSync(join(__dirname, file[0])));
       return;
     }

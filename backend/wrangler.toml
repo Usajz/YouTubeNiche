@@ -1,0 +1,23 @@
+name = "kafejka"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Strony, które mogą pytać serwer (rozdzielone przecinkami, bez ukośnika na końcu).
+ALLOWED_ORIGINS = "https://usajz.github.io"
+CLAUDE_MODEL = "claude-opus-5-6"
+GITHUB_REPO = "Usajz/YouTubeNiche"
+
+# Pamięć werdyktów i zgłoszeń. Utwórz ją poleceniem: npx wrangler kv namespace create CACHE
+# i wklej tu otrzymane id.
+[[kv_namespaces]]
+binding = "CACHE"
+id = "WKLEJ_ID_Z_WRANGLERA"
+
+# Limit na adres IP. Jest przybliżony, więc ustaw też limit wydatków w Claude Console.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+# Sekretów (ANTHROPIC_API_KEY, GITHUB_TOKEN) NIE wpisuj tutaj. Zobacz README.md.

@@ -5,3 +5,5 @@ dist/
 .env
 .env.*
 partia.json
+.dev.vars*
+.wrangler/
