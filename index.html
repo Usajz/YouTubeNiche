@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="data.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="daily.js" defer></script>
 </head>
 <body>
   <main id="app">
@@ -30,8 +31,18 @@
         </div>
       </div>
 
+      <div class="panel">
+        <h2 class="panel-bar">Daily</h2>
+        <div class="panel-body">
+          <p>Pięć kategorii dziennie. Każdy gra z tym samym zestawem pytań i punktacją.</p>
+          <button type="button" class="btn btn-main" id="daily-start">Zagraj w Daily</button>
+          <button type="button" class="btn" id="practice-start">Zagraj testowo</button>
+          <p id="daily-start-status" class="message" role="status"></p>
+        </div>
+      </div>
+
       <form id="start-form" class="panel">
-        <h2 class="panel-bar">Nowa gra</h2>
+        <h2 class="panel-bar">Tryb losowy</h2>
         <div class="panel-body options">
           <fieldset>
             <legend>Liczba rund</legend>
@@ -122,6 +133,44 @@
       <article class="panel">
         <h2 class="panel-bar">Twoje rundy</h2>
         <ol id="recap" class="recap"></ol>
+      </article>
+    </section>
+
+    <section id="screen-daily" class="screen" hidden>
+      <article class="panel">
+        <h2 class="panel-bar" id="daily-mode">Daily</h2>
+        <div class="panel-body">
+          <p id="daily-progress"></p>
+          <p id="daily-category"></p>
+          <h1 id="daily-question" class="question" tabindex="-1"></h1>
+          <form id="daily-form" class="answer-form" autocomplete="off">
+            <label for="daily-answer" class="sr-only">Twoja odpowiedź</label>
+            <input id="daily-answer" maxlength="80" placeholder="Twoja odpowiedź" spellcheck="false">
+            <button type="submit" class="btn btn-main">Zatwierdź</button>
+            <button type="submit" id="daily-skip" class="btn">Pomiń</button>
+          </form>
+          <p id="daily-message" class="message" role="status"></p>
+          <div id="daily-rejected"></div>
+          <button type="button" class="btn" id="daily-share" hidden>Udostępnij wynik</button>
+          <textarea id="daily-share-text" class="share-fallback" aria-label="Wynik do skopiowania" readonly hidden></textarea>
+          <ol id="daily-results"></ol>
+          <button type="button" class="btn" id="daily-back">Wróć do menu</button>
+        </div>
+      </article>
+    </section>
+
+    <section id="moderation" class="screen" hidden>
+      <article class="panel">
+        <h2 class="panel-bar">Moderacja zgłoszeń</h2>
+        <div class="panel-body">
+          <form id="moderation-login" class="answer-form">
+            <label for="moderation-token">Token moderacji</label>
+            <input id="moderation-token" type="password" required>
+            <button type="submit" class="btn">Pokaż zgłoszenia</button>
+          </form>
+          <p id="moderation-status" class="message" role="status"></p>
+          <ol id="moderation-list"></ol>
+        </div>
       </article>
     </section>
 
