@@ -166,77 +166,239 @@ function findAnswer(input, category) {
 }
 
 /* ============================================================
-   Odpowiedzi spoza bazy: polska Wikipedia (bez klucza API)
+   Odpowiedzi spoza bazy: otwarte źródła, bez kluczy API
    ============================================================ */
 
 const EXTERNAL_POINTS = 40;        // stała stawka, bo nie znamy prawdziwej popularności
-const WIKI_TIMEOUT_MS = 5000;
-const WIKI_CACHE_KEY = "iceberg-wiki-1";
-const WIKI_CACHE_DAYS = 30;
-const WIKI_CACHE_LIMIT = 300;
+const SOURCE_TIMEOUT_MS = 4000;    // tyle czekamy na jedno źródło, potem pytamy następne
+const SOURCES_TIMEOUT_MS = 12000;  // tyle najdłużej trwa całe sprawdzanie
+const SOURCE_PAUSE_MS = 60000;     // źródło, które zawiodło, pomijamy przez minutę
+const SOURCE_CACHE_KEY = "iceberg-zrodla-1";
+const SOURCE_CACHE_DAYS = 30;
+const SOURCE_CACHE_LIMIT = 500;
 
-// Artykuł musi pasować do wszystkich wzorców. Kategorii, których tu nie ma (cytaty, pasty, memy...),
-// Wikipedia nie potrafi wiarygodnie potwierdzić, więc o nie nie pytamy.
+// Przerywa zapytanie po czasie albo razem z sygnałem parent.
+function limitedSignal(milliseconds, parent) {
+  const controller = new AbortController();
+  if (parent?.aborted) controller.abort();
+  setTimeout(() => controller.abort(), milliseconds);
+  parent?.addEventListener("abort", () => controller.abort());
+  return controller.signal;
+}
+
+async function getJson(url, params, signal) {
+  const response = await fetch(`${url}?${new URLSearchParams(params)}`, { signal });
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  const data = await response.json();
+  if (data?.error) throw new Error(`${url}: ${data.error.info ?? "błąd"}`);
+  return data;
+}
+
+const mediaWiki = (api, params, signal) =>
+  getJson(api, { action: "query", format: "json", formatversion: "2", origin: "*", ...params }, signal);
+
+const pageUrl = (base, title) => base + encodeURIComponent(title.replace(/ /g, "_"));
+
+// Zamienia początek wikikodu na zwykły tekst (Fandom i Lost Media Wiki nie dają gotowych streszczeń).
+function plainText(wikitext) {
+  let text = wikitext.replace(/<!--[\s\S]*?-->/g, "").replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/gi, "");
+  for (let before = ""; before !== text;) {
+    before = text;
+    text = text.replace(/\{\{[^{}]*\}\}|\{\|[^{}]*\|\}/g, "");
+  }
+  return text
+    .replace(/\[\[[^[\]|]*:[^[\]]*\]\]/g, "")
+    .replace(/\[\[(?:[^[\]|]*\|)?([^[\]]*)\]\]/g, "$1")
+    .replace(/\[https?:\S+ ?([^\]]*)\]/g, "$1")
+    .replace(/<[^>]*>|'{2,}|__\w+__/g, "")
+    .split(/^=+.*=+\s*$/m).map((part) => part.trim()).find(Boolean) ?? "";
+}
+
+// Szuka w wiki. Każdy wynik to { title, names, about, text, url }: names to nazwa i przekierowania,
+// a about to początek artykułu i kategorie, po których sprawdzamy, czy hasło pasuje do pytania.
+async function searchWiki({ api, page, extracts }, text, signal) {
+  const data = await mediaWiki(api, {
+    generator: "search", gsrsearch: text, gsrlimit: "5",
+    prop: `categories|redirects|pageprops|${extracts ? "extracts" : "revisions"}`, ppprop: "disambiguation",
+    cllimit: "max", clshow: "!hidden", rdlimit: "max", rdnamespace: "0", rdshow: "!fragment",
+    ...(extracts ? { exintro: "1", explaintext: "1", exlimit: "max" } : { rvprop: "content", rvslots: "main" })
+  }, signal);
+  return (data.query?.pages ?? [])
+    .sort((a, b) => a.index - b.index)
+    .filter((found) => found.pageprops?.disambiguation === undefined)
+    .map((found) => {
+      const code = found.revisions?.[0]?.slots?.main?.content ?? "";
+      const intro = extracts ? found.extract ?? "" : plainText(code);
+      return {
+        title: found.title,
+        names: [found.title, ...(found.redirects ?? []).map((redirect) => redirect.title)],
+        // Dalej padają luźne wzmianki („popularny też w Polsce”), więc liczy się tylko początek i ramka z danymi.
+        about: [found.title, intro.slice(0, 400), code.match(/Lokalizacja\s*=\s*[^|\n}]*/i)?.[0] ?? "",
+          ...(found.categories ?? []).map((category) => category.title)].join("\n"),
+        text: intro,
+        url: pageUrl(page, found.title)
+      };
+    });
+}
+
+async function searchWikidata(text, signal) {
+  const api = "https://www.wikidata.org/w/api.php";
+  const common = { format: "json", formatversion: "2", origin: "*" };
+  const list = await getJson(api, { ...common, action: "wbsearchentities", search: text, language: "pl", uselang: "pl", limit: "7" }, signal);
+  const ids = (list.search ?? []).map((item) => item.id);
+  if (ids.length === 0) return [];
+  const data = await getJson(api, {
+    ...common, action: "wbgetentities", ids: ids.join("|"), props: "labels|aliases|descriptions|claims", languages: "pl|en|mul"
+  }, signal);
+  return ids.map((id) => data.entities?.[id]).filter((item) => item && item.missing === undefined).map((item) => {
+    const labels = ["pl", "mul", "en"].map((language) => item.labels?.[language]?.value).filter(Boolean);
+    const aliases = Object.values(item.aliases ?? {}).flat().map((alias) => alias.value);
+    const text = item.descriptions?.pl?.value ?? "";
+    // Fakty zapisujemy jako wiersze „właściwość:wartość”, np. „P106:Q17125263” (zawód: youtuber).
+    const facts = Object.entries(item.claims ?? {}).flatMap(([property, claims]) =>
+      claims.map((claim) => `${property}:${claim.mainsnak?.datavalue?.value?.id ?? ""}`));
+    return { title: labels[0] ?? item.id, names: [...labels, ...aliases], about: [text, ...facts].join("\n"), text, url: `https://www.wikidata.org/wiki/${item.id}` };
+  });
+}
+
+// Wikisłownik: liczą się tylko polskie znaczenia oznaczone jako slang.
+async function searchWiktionary(text, signal) {
+  const lower = text.toLowerCase();
+  const titles = [...new Set([text, lower, text.toUpperCase(), lower.charAt(0).toUpperCase() + lower.slice(1)])];
+  const data = await mediaWiki("https://pl.wiktionary.org/w/api.php", {
+    titles: titles.join("|").slice(0, 400), prop: "revisions", rvprop: "content", rvslots: "main"
+  }, signal);
+  return (data.query?.pages ?? []).flatMap((found) => {
+    const code = found.revisions?.[0]?.slots?.main?.content ?? "";
+    const polish = code.split(/^== /m).find((section) => section.includes("{{język polski}}")) ?? "";
+    const meaning = polish.split("\n").find((line) => /^: ?\(\d+\.\d+\).*\{\{slang/.test(line) && !/więzien|przestęp|narko|wojsk/i.test(line));
+    if (!meaning) return [];
+    const description = plainText(meaning.replace(/^: ?\([\d.]+\)\s*/, ""));
+    return [{ title: found.title, names: [found.title], about: "slang", text: description, url: pageUrl("https://pl.wiktionary.org/wiki/", found.title) }];
+  });
+}
+
+async function searchTvmaze(text, signal) {
+  const list = await getJson("https://api.tvmaze.com/search/shows", { q: text }, signal);
+  return list.map(({ show }) => ({
+    title: show.name, names: [show.name], about: `język:${show.language}\nkanał:${show.webChannel?.name ?? ""}`, text: "", url: show.url
+  }));
+}
+
+async function searchCheapshark(text, signal) {
+  const list = await getJson("https://www.cheapshark.com/api/1.0/games", { title: text, limit: "60" }, signal);
+  return list.map((found) => ({
+    title: found.external, names: [found.external], about: "gra", text: "",
+    url: found.steamAppID ? `https://store.steampowered.com/app/${found.steamAppID}/` : "https://www.cheapshark.com/"
+  }));
+}
+
 const POLISH = /polsk|polsce|polak|polka/i;
-const WIKI_RULES = {
-  "youtuber": [POLISH, /youtuber|wideobloger|vloger|osobowości youtube|kana[łl]\S* (w serwisie |na )?youtube/i],
-  "streamer": [POLISH, /streamer|twitch|kick\.com/i],
-  "strona": [POLISH, /stron\S+ internetow|serwis\S* (internetow|społeczno)|portal|forum internetow|witryn/i],
-  "gra": [/gr[ay] (komputerow|przeglądarkow|wideo)|komputerow\S+ gr|mmo/i, /windows|mmo|przeglądark|ms-dos|komputer\S* osobist/i],
-  "flash": [/\bgr[aęy]\b/i, /flash|przeglądark/i],
-  "relikt": [/komunikator|oprogramowani|program komputerow|przeglądark\S+ internetow|usług\S+ internetow|protok[oó]ł|p2p|peer-to-peer/i],
-  "seria": [POLISH, /(serial|seria|program)\S* internetow|internetow\S+ (serial|seria|program)|web ?(serial|series)|(serial|seria|program)[^.]{0,120}youtube/i]
-};
+const POLISH_DATA = /polsk|^(P27|P17|P495):Q36$|^(P407|P364):Q809$/im; // kraj: Polska albo język: polski
+const not = (pattern) => ({ test: (text) => !pattern.test(text) });
 
-function readWikiCache() {
+// Źródła pytamy po kolei. Hasło musi pasować do wszystkich wzorców swojej kategorii.
+// Kategorii bez wzorców (cytaty, pasty, virale...) żadne z nich nie potwierdza wiarygodnie, więc o nie nie pytamy.
+const SOURCES = [
+  {
+    id: "wikipedia", name: "Wikipedia", link: "Artykuł w Wikipedii", license: "CC BY-SA 4.0",
+    search: (text, signal) => searchWiki({ api: "https://pl.wikipedia.org/w/api.php", page: "https://pl.wikipedia.org/wiki/", extracts: true }, text, signal),
+    rules: {
+      "youtuber": [POLISH, /youtuber|wideobloger|vloger|osobowości youtube|kana[łl]\S* (w serwisie |na )?youtube/i],
+      "streamer": [POLISH, /streamer|twitch|kick\.com/i],
+      "strona": [POLISH, /stron\S+ internetow|serwis\S* (internetow|społeczno)|portal|forum internetow|witryn/i],
+      "gra": [/gr[ay] (komputerow|przeglądarkow|wideo)|komputerow\S+ gr|mmo/i, /windows|mmo|przeglądark|ms-dos|komputer\S* osobist/i],
+      "flash": [/\bgr[aęy]\b/i, /flash|przeglądark/i],
+      "relikt": [/komunikator|oprogramowani|program komputerow|przeglądark\S+ internetow|usług\S+ internetow|protok[oó]ł|p2p|peer-to-peer/i],
+      "seria": [POLISH, /(serial|seria|program)\S* internetow|internetow\S+ (serial|seria|program)|web ?(serial|series)|(serial|seria|program)[^.]{0,120}youtube/i],
+      "mem": [POLISH, /^Kategoria:Memy internetowe$/m]
+    }
+  },
+  {
+    id: "youtube-wiki", name: "YouTube Wiki", link: "Artykuł w polskiej YouTube Wiki", license: "CC BY-SA",
+    search: (text, signal) => searchWiki({ api: "https://youtube.fandom.com/pl/api.php", page: "https://youtube.fandom.com/pl/wiki/" }, text, signal),
+    reject: /^Kategoria:Do usunięcia$/m,
+    rules: {
+      "youtuber": [POLISH, /^Kategoria:Youtuberzy$/m],
+      "wczesny-youtube": [POLISH, /^Kategoria:Youtuberzy od 20(0\d|1[0-3]) roku$/m],
+      "streamer": [POLISH, /^Kategoria:Streamerzy$/m],
+      "drama": [/^Kategoria:(Dramy|Afery)$/m, not(/^Kategoria:Youtuberzy$/m)],
+      "seria": [/^Kategoria:(Serie|Zakończone serie|Programy)$/m, not(/^Kategoria:Youtuberzy$/m)]
+    }
+  },
+  {
+    id: "wikidata", name: "Wikidane", link: "Hasło w Wikidanych",
+    search: searchWikidata,
+    rules: {
+      "youtuber": [POLISH_DATA, /youtuber|^P106:Q17125263$/im],
+      "streamer": [POLISH_DATA, /streamer|^P106:(Q57414145|Q50279140)$/im],
+      "strona": [POLISH_DATA, /portal|(serwis|forum|strona) internetow|^P31:(Q35127|Q186165|Q3220391|Q168210)$/im],
+      "gra": [/^P31:(Q7889|Q4485157)$/m, /^P400:Q1406$/m, not(/^P400:Q6368$/m)],  // Windows, ale nie w przeglądarce
+      "flash": [/^P31:(Q7889|Q848991)$/m, /^P31:Q848991$|^P400:(Q6368|Q165658)$/m], // przeglądarka albo Flash
+      "relikt": [/^P31:(Q2462003|Q6368)$/m],                                       // komunikator, przeglądarka
+      "seria": [POLISH_DATA, /^P31:(Q526877|Q117467240)$/m],
+      "mem": [POLISH_DATA, /^P31:Q2927074$/m]
+    }
+  },
+  {
+    id: "lost-media", name: "Polskie Lost Media Wiki", link: "Artykuł w Polskie Lost Media Wiki", license: "CC BY-SA 4.0",
+    search: (text, signal) => searchWiki({ api: "https://plm.miraheze.org/w/api.php", page: "https://plm.miraheze.org/wiki/" }, text, signal),
+    rules: {
+      "strona": [/^Kategoria:Strony internetowe$/m, not(/^Kategoria:Gry przeglądarkowe$/m)],
+      "gra": [/^Kategoria:Gry komputerowe$/m],
+      "flash": [/^Kategoria:Gry przeglądarkowe$/m],
+      "relikt": [/^Kategoria:Programy komputerowe$/m],
+      "seria": [/^Kategoria:(Animacje|Seriale|Programy)$/m, /^Kategoria:(YouTube|Internet)$/m]
+    }
+  },
+  {
+    id: "tvmaze", name: "TVmaze", link: "Strona serii w TVmaze", license: "CC BY-SA",
+    search: searchTvmaze,
+    rules: { "seria": [/^język:Polish$/m, /^kanał:YouTube$/m] }
+  },
+  {
+    id: "cheapshark", name: "CheapShark", link: "Gra w katalogu CheapShark",
+    search: searchCheapshark, exact: true, // katalog jest ogromny, więc literówka trafiałaby w przypadkową grę
+    rules: { "gra": [/^gra$/m] }
+  },
+  {
+    id: "wikislownik", name: "Wikisłownik", link: "Hasło w Wikisłowniku", license: "CC BY-SA 4.0",
+    search: searchWiktionary, exact: true,
+    rules: { "slang": [/^slang$/m] }
+  }
+];
+
+const sourcesFor = (category) => SOURCES.filter((source) => source.rules[category.id]);
+
+function readSourceCache() {
   try {
-    const cache = JSON.parse(localStorage.getItem(WIKI_CACHE_KEY));
+    const cache = JSON.parse(localStorage.getItem(SOURCE_CACHE_KEY));
     return cache && typeof cache === "object" && !Array.isArray(cache) ? cache : {};
   } catch {
     return {};
   }
 }
 
-function writeWikiCache(key, page) {
-  const entries = Object.entries({ ...readWikiCache(), [key]: { time: Date.now(), page } })
+function writeSourceCache(key, page) {
+  const entries = Object.entries({ ...readSourceCache(), [key]: { time: Date.now(), page } })
     .sort((a, b) => b[1].time - a[1].time)
-    .slice(0, WIKI_CACHE_LIMIT);
+    .slice(0, SOURCE_CACHE_LIMIT);
   try {
-    localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(SOURCE_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // Brak miejsca albo zablokowany localStorage: gra działa dalej, tylko bez pamięci.
   }
 }
 
-async function searchWikipedia(text, signal) {
-  const params = new URLSearchParams({
-    action: "query", format: "json", formatversion: "2", origin: "*",
-    generator: "search", gsrsearch: text, gsrlimit: "5",
-    prop: "extracts|categories|redirects|pageprops", ppprop: "disambiguation",
-    exintro: "1", explaintext: "1", exlimit: "max", cllimit: "max", clshow: "!hidden",
-    rdlimit: "max", rdnamespace: "0", rdshow: "!fragment"
-  });
-  const response = await fetch(`https://pl.wikipedia.org/w/api.php?${params}`, { signal });
-  if (!response.ok) throw new Error(`Wikipedia: ${response.status}`);
-  const data = await response.json();
-  if (data.error) throw new Error(data.error.info);
-  return (data.query?.pages ?? []).sort((a, b) => a.index - b.index);
-}
-
-// Zwraca { title, names, text } pierwszego artykułu, który ma właściwą nazwę i pasuje do kategorii.
-function pickWikiPage(pages, inputKeys, rules) {
+// Zwraca pierwszy wynik, który ma właściwą nazwę i pasuje do kategorii, albo null.
+function pickPage(pages, inputKeys, source, category) {
   for (const page of pages) {
-    if (page.pageprops?.disambiguation !== undefined) continue;
-    const names = [page.title, ...(page.redirects ?? []).map((redirect) => redirect.title)]
-      .map((name) => name.replace(/\s*\([^)]*\)$/, ""));
+    const names = page.names.map((name) => name.replace(/\s*\([^)]*\)$/, ""));
     const sameName = names.some((name) => keysOf(name).some((nameKey) =>
-      inputKeys.some((inputKey) => matchScore(inputKey, nameKey) >= 2)));
-    if (!sameName) continue;
-    const text = page.extract ?? "";
-    // Dalej we wstępie padają luźne wzmianki („popularny też w Polsce”), więc liczy się tylko początek.
-    const about = [page.title, text.slice(0, 400), ...(page.categories ?? []).map((category) => category.title)].join("\n");
-    if (rules.every((rule) => rule.test(about))) {
-      return { title: page.title, names: names.slice(0, 20), text: text.slice(0, 600) };
+      inputKeys.some((inputKey) => matchScore(inputKey, nameKey) >= (source.exact ? 3 : 2))));
+    if (!sameName || source.reject?.test(page.about)) continue;
+    if (source.rules[category.id].every((rule) => rule.test(page.about))) {
+      return { names: names.slice(0, 20), text: page.text.slice(0, 600), url: page.url };
     }
   }
   return null;
@@ -247,42 +409,68 @@ function shortText(text) {
   return clean.length <= 240 ? clean : `${clean.slice(0, 240).replace(/\s+\S*$/, "")}…`;
 }
 
-function wikiEntry(page, category) {
-  // Jeśli artykuł opisuje hasło, które już mamy pod inną nazwą, liczą się punkty z bazy.
+function sourceEntry(page, source, category) {
+  // Jeśli źródło opisuje hasło, które już mamy pod inną nazwą, liczą się punkty z bazy.
   for (const name of page.names) {
     const known = findAnswer(name, category);
     if (known.status === "ok" && known.score === 3) return known.entry;
   }
   return {
     answer: page.names[0], aliases: [], tags: ["spoza bazy"], points: EXTERNAL_POINTS,
-    context: shortText(page.text) || "Hasło potwierdzone w polskiej Wikipedii.",
+    context: shortText(page.text) || `Hasło potwierdzone w źródle: ${source.name}.`,
     popularitySource: `Hasła nie ma w bazie, więc dostajesz stałą stawkę ${EXTERNAL_POINTS} pkt.`,
-    url: `https://pl.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, "_"))}`
+    url: page.url, urlLabel: source.link, license: page.text ? source.license : undefined
   };
 }
 
-// Zwraca { status: "ok", entry } | { status: "none" } | { status: "error" } | { status: "unsupported" }
-async function askWikipedia(input, category, signal) {
-  const rules = WIKI_RULES[category.id];
-  if (!rules) return { status: "unsupported" };
+// Pojedyncze zerwane połączenie ponawiamy od razu. Limit czasu i odmowa serwera to już awaria.
+async function searchSource(source, text, signal) {
+  const limited = limitedSignal(SOURCE_TIMEOUT_MS, signal);
+  try {
+    return await source.search(text, limited);
+  } catch (error) {
+    if (limited.aborted || !(error instanceof TypeError)) throw error;
+    return source.search(text, limited);
+  }
+}
+
+const pausedSources = new Map(); // id źródła -> do kiedy je pomijamy
+
+// Pyta źródła po kolei, aż któreś potwierdzi hasło. Awaria jednego nie zatrzymuje następnych.
+// Zwraca { status: "ok", entry } | { status: "none", checked } | { status: "error" } | { status: "unsupported" }
+async function askSources(input, category, signal, onSource) {
+  const sources = sourcesFor(category);
+  if (sources.length === 0) return { status: "unsupported" };
   const key = normalize(input);
   const inputKeys = keysOf(input);
-  if (key.length < 3 || isGeneric(withoutTags(key, category.tags ?? []) || "gra")) return { status: "none" };
-
-  const cacheKey = `${category.id}|${key}`;
-  const saved = readWikiCache()[cacheKey];
-  let page;
-  if (saved && Date.now() - saved.time < WIKI_CACHE_DAYS * 86400000) {
-    page = saved.page;
-  } else {
-    try {
-      page = pickWikiPage(await searchWikipedia(input.trim(), signal), inputKeys, rules);
-    } catch {
-      return { status: "error" };
-    }
-    writeWikiCache(cacheKey, page);
+  if (key.length < (category.id === "slang" ? 2 : 3) || isGeneric(withoutTags(key, category.tags ?? []) || "gra")) {
+    return { status: "none", checked: [] };
   }
-  return page ? { status: "ok", entry: wikiEntry(page, category) } : { status: "none" };
+
+  const checked = [];
+  for (const source of sources) {
+    const cacheKey = `${source.id}|${category.id}|${key}`;
+    const saved = readSourceCache()[cacheKey];
+    let page;
+    if (saved && Date.now() - saved.time < SOURCE_CACHE_DAYS * 86400000) {
+      page = saved.page;
+    } else {
+      if (signal?.aborted) break;
+      if (pausedSources.get(source.id) > Date.now()) continue;
+      onSource?.(source.name);
+      try {
+        page = pickPage(await searchSource(source, input.trim(), signal), inputKeys, source, category);
+      } catch {
+        // Brak sieci, limit czasu, CORS albo zmiana w API. Przerwanie przez gracza to nie awaria źródła.
+        if (!signal?.aborted) pausedSources.set(source.id, Date.now() + SOURCE_PAUSE_MS);
+        continue;
+      }
+      writeSourceCache(cacheKey, page);
+    }
+    if (page) return { status: "ok", entry: sourceEntry(page, source, category) };
+    checked.push(source.name);
+  }
+  return checked.length > 0 ? { status: "none", checked } : { status: "error" };
 }
 
 /* ============================================================
@@ -292,7 +480,7 @@ async function askWikipedia(input, category, signal) {
 // Adres Cloudflare Workera, np. "https://kafejka.twoja-nazwa.workers.dev".
 // Pusty = serwer wyłączony, a gra działa w całości w przeglądarce. Nigdy nie wpisuj tu klucza API.
 const BACKEND_URL = "";
-const BACKEND_TIMEOUT_MS = 30000;  // AI szuka w sieci, więc to trwa dłużej niż Wikipedia
+const BACKEND_TIMEOUT_MS = 30000;  // AI szuka w sieci, więc to trwa dłużej niż otwarte źródła
 
 async function backendRequest(path, payload, signal) {
   const response = await fetch(BACKEND_URL.replace(/\/+$/, "") + path, {
@@ -302,7 +490,7 @@ async function backendRequest(path, payload, signal) {
   return response.json();
 }
 
-// Zwraca to samo co askWikipedia: { status: "ok", entry } | { status: "none" } | { status: "error" }
+// Zwraca to samo co askSources: { status: "ok", entry } | { status: "none" } | { status: "error" }
 async function askBackend(input, category, signal) {
   try {
     const found = await backendRequest("/sprawdz", { category: category.id, answer: input }, signal);
@@ -412,7 +600,7 @@ function buildGauge(ticks, marks) {
    Stan gry i ekrany
    ============================================================ */
 
-const game = { categories: [], results: [], useTimer: true, useWiki: true, phase: "start" };
+const game = { categories: [], results: [], useTimer: true, phase: "start" };
 
 const roundIndex = () => game.results.length;
 const currentCategory = () => game.categories[roundIndex()];
@@ -443,11 +631,10 @@ function renderHud(roundNumber) {
   progress.setAttribute("aria-label", `Ukończone rundy: ${game.results.length} z ${game.categories.length}`);
 }
 
-function startGame(rounds, useTimer, useWiki) {
+function startGame(rounds, useTimer) {
   game.categories = drawCategories(rounds);
   game.results = [];
   game.useTimer = useTimer;
-  game.useWiki = useWiki;
   startRound();
 }
 
@@ -514,57 +701,48 @@ function rejectAnswer(text) {
   input.classList.add("shake");
 }
 
-let wikiCheck = null; // trwające zapytanie do Wikipedii
+let outsideCheck = null; // trwające sprawdzanie poza bazą
 
-function endWikiCheck() {
-  wikiCheck?.abort();
-  wikiCheck = null;
+function endOutsideCheck() {
+  outsideCheck?.abort();
+  outsideCheck = null;
   $("answer-input").readOnly = false;
   $("answer-submit").disabled = false;
 }
 
-// Przerywa zapytanie po czasie albo razem z sygnałem parent.
-function limitedSignal(milliseconds, parent) {
-  const controller = new AbortController();
-  setTimeout(() => controller.abort(), milliseconds);
-  parent?.addEventListener("abort", () => controller.abort());
-  return controller.signal;
-}
+const canCheckOutside = (category) => sourcesFor(category).length > 0 || Boolean(BACKEND_URL);
 
-const canCheckOutside = (category) => Boolean(WIKI_RULES[category.id] || BACKEND_URL);
-
-// Pyta Wikipedię, a potem opcjonalny serwer, o odpowiedź spoza bazy. Zegar w tym czasie stoi.
+// Pyta otwarte źródła, a potem opcjonalny serwer, o odpowiedź spoza bazy. Zegar w tym czasie stoi.
 async function checkOutsideBase(value) {
   const check = new AbortController();
-  wikiCheck = check;
+  outsideCheck = check;
   const timeLeft = deadline - performance.now();
   stopTimer();
   $("answer-input").readOnly = true;
   $("answer-submit").disabled = true;
   const category = currentCategory();
-  let found = { status: "unsupported" };
-  if (WIKI_RULES[category.id]) {
-    setMessage($("message"), `Nie ma w bazie: „${value}”. Sprawdzam w Wikipedii…`);
-    found = await askWikipedia(value, category, limitedSignal(WIKI_TIMEOUT_MS, check.signal));
-    if (wikiCheck !== check) return; // runda pominięta w trakcie sprawdzania
-  }
-  const checkedWiki = found.status === "none";
+  setMessage($("message"), `Nie ma w bazie: „${value}”. Sprawdzam dalej…`);
+  let found = await askSources(value, category, limitedSignal(SOURCES_TIMEOUT_MS, check.signal), (name) => {
+    if (outsideCheck === check) setMessage($("message"), `Nie ma w bazie: „${value}”. Sprawdzam dalej: ${name}…`);
+  });
+  if (outsideCheck !== check) return; // runda pominięta w trakcie sprawdzania
   if (BACKEND_URL && found.status !== "ok") {
     setMessage($("message"), `Nie ma w bazie: „${value}”. AI szuka potwierdzenia w sieci…`);
     found = await askBackend(value, category, limitedSignal(BACKEND_TIMEOUT_MS, check.signal));
-    if (wikiCheck !== check) return;
+    if (outsideCheck !== check) return;
   }
 
-  endWikiCheck();
+  endOutsideCheck();
   if (found.status === "ok") {
     finishRound(found.entry);
     return;
   }
   if (game.useTimer) startTimer(timeLeft);
   if (found.status === "error") {
-    rejectAnswer(`Nie ma w bazie: „${value}”. Nie udało się połączyć ${BACKEND_URL ? "z serwerem" : "z Wikipedią"}, ale możesz grać dalej.`);
+    rejectAnswer(`Nie ma w bazie: „${value}”. Nie udało się połączyć ${BACKEND_URL ? "z serwerem" : "ze źródłami w sieci"}, ale możesz grać dalej.`);
   } else {
-    rejectAnswer(`Nie ma w bazie: „${value}”, ${checkedWiki ? "Wikipedia" : "AI"} też tego nie potwierdza. Możesz próbować dalej.`);
+    const checked = found.checked?.length ? ` Szukałem też tu: ${found.checked.join(", ")}.` : "";
+    rejectAnswer(`Nie ma w bazie: „${value}”.${checked} Możesz próbować dalej.`);
   }
   offerReport(value);
 }
@@ -593,7 +771,7 @@ async function sendReport() {
 }
 
 function submitAnswer() {
-  if (game.phase !== "question" || wikiCheck) return;
+  if (game.phase !== "question" || outsideCheck) return;
   const input = $("answer-input");
   const value = input.value.trim();
   const message = $("message");
@@ -612,7 +790,7 @@ function submitAnswer() {
 
   if (found.status === "ambiguous") {
     rejectAnswer(`„${value}” pasuje do kilku odpowiedzi. Napisz dokładniej.`);
-  } else if (game.useWiki && canCheckOutside(currentCategory())) {
+  } else if (canCheckOutside(currentCategory())) {
     checkOutsideBase(value);
   } else {
     rejectAnswer(`Nie ma w bazie: „${value}”. Możesz próbować dalej.`);
@@ -622,7 +800,7 @@ function submitAnswer() {
 
 function finishRound(entry, missLabel = "Runda pominięta") {
   if (game.phase !== "question") return;
-  endWikiCheck();
+  endOutsideCheck();
   stopTimer();
   game.phase = "result";
   const category = currentCategory();
@@ -652,11 +830,11 @@ function renderResult(category, entry, points, missLabel) {
   $("result-source").textContent = entry ? `Skąd te punkty? ${entry.popularitySource}` : "";
   $("result-source").hidden = !entry;
   if (entry?.url) {
-    const link = el("a", "", entry.urlLabel ?? "Artykuł w Wikipedii");
+    const link = el("a", "", entry.urlLabel ?? "Źródło");
     link.href = entry.url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    $("result-source").append(" ", link, entry.urlLabel ? "." : " (opis na licencji CC BY-SA 4.0).");
+    $("result-source").append(" ", link, entry.license ? ` (opis na licencji ${entry.license}).` : ".");
   }
   renderTags($("result-tags"), entry ? tagsOf(entry, category) : []);
 
@@ -752,7 +930,7 @@ let revealedAt = 0;
 $("start-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const data = new FormData(event.target);
-  startGame(Number(data.get("rounds")), data.get("timer") === "on", data.get("wiki") === "on");
+  startGame(Number(data.get("rounds")), data.get("timer") === "on");
 });
 
 $("answer-form").addEventListener("submit", (event) => {

@@ -4,7 +4,7 @@ Gra działa bez tego folderu. Serwer dodaje w **trybie losowym** dwie rzeczy, kt
 
 | Adres | Co robi | Sekret |
 |---|---|---|
-| `POST /sprawdz` | AI sprawdza w sieci odpowiedź, której nie ma w `data.js` ani w Wikipedii. Zalicza ją tylko ze źródłem z wyników wyszukiwania. | `ANTHROPIC_API_KEY` |
+| `POST /sprawdz` | AI sprawdza w sieci odpowiedź, której nie ma w `data.js` ani w otwartych źródłach. Zalicza ją tylko ze źródłem z wyników wyszukiwania. | `ANTHROPIC_API_KEY` |
 | `POST /zglos` | Zakłada Issue z brakującą odpowiedzią i etykietą „brakująca odpowiedź”. | `GITHUB_TOKEN` |
 
 Oba przyjmują `{ "category": "youtuber", "answer": "tekst gracza" }`.
