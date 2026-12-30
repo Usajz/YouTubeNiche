@@ -82,3 +82,7 @@ Cytatów, past, virali oraz polityków i celebrytów żadne z tych źródeł nie
 ## Automatyzacja transkryptów i danych gry
 
 [Pipeline danych z YouTube](PIPELINE.md) opisuje analizę w ChatGPT, Claude lub Gemini bez klucza API, sprawdzanie cytatów, import do PostgreSQL i przekazanie propozycji do moderacji. Automatyczna analiza przez OpenAI API jest opcjonalna.
+
+## Katalog gier i twórców
+
+[Katalog danych](CATALOG.md) opisuje relacje między grami, seriami, kanałami i twórcami oraz zapytania z rolami, datami i dowodami.

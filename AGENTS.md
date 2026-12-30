@@ -1,5 +1,6 @@
 # Instrukcje pracy z repozytorium Internetowy Iceberg
 
+- Katalog gier, serii i twórców: przeczytaj [CATALOG.md](CATALOG.md) i [GLOSSARY.md](GLOSSARY.md). Połącz zweryfikowaną wzmiankę z istniejącym obiektem katalogowym, zanim utworzysz kolejny wpis.
 - Gra, tryby Daily i Practice, deployment i PostgreSQL gry: zacznij od [README.md](README.md).
 - Kanały YouTube, transkrypty, ekstrakcja AI, import, moderacja i wznawianie zadań: przeczytaj [PIPELINE.md](PIPELINE.md) przed zmianą kodu.
 - Przy prośbie o automatyczną analizę kanału użyj sekwencyjnego `sync` z krótkim formatem i pomijaniem filmów zapisanych w Neonie. Uruchom go wyłącznie w środowisku właściciela klucza. Bez klucza analizuj pojedyncze TXT w ChatGPT, Claude lub Gemini ze [wspólnym promptem](transkrypcje/prompt-gemini.txt). Ollama służy do testów i ma zablokowany automatyczny import.

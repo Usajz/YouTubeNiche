@@ -139,3 +139,7 @@ Wybierz ID po sprawdzeniu dowodów i podaj kategorię z `data.js`. Polecenie prz
 2. Gdy dostanie linki do kanałów, przygotowuje je do uruchomienia lokalnego albo wykonuje `sync --discover-only` ze swoim kluczem YouTube. Eksperymenty bez kluczy może przeprowadzać na przykładowym TXT i podstawionych odpowiedziach modelu.
 3. Dybala może przeanalizować TXT we własnym czacie i przekazać Antoniemu paczkę JSON z cytatami, bez dostępu do klucza Antoniego lub bazy. Antoni sprawdza ją lokalnie i importuje po akceptacji. Automatyzację OpenAI uruchamia właściciel lokalnego klucza i dostępu do Neona.
 4. Wynik przekazywany drugiej osobie zawiera komendy i status zadania, liczbę importów, opcjonalne ID oraz błędy z pominięciem danych uwierzytelniających. Plik `.env.research.local` pozostaje na komputerze właściciela.
+
+## Łączenie wzmianek między filmami
+
+`research` zachowuje lokalne ID z każdej paczki. Po zatwierdzeniu tożsamości redaktor może połączyć wzmianki z różnych filmów przez katalog. Zobacz [model katalogu](CATALOG.md) i używaj istniejących rekordów gier, serii oraz twórców. Import transkryptu nie publikuje ani nie scala automatycznie wpisów katalogowych.
