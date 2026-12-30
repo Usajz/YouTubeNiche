@@ -78,3 +78,7 @@ W trybie losowym odpowiedź, której nie ma w `data.js`, jest zawsze sprawdzana 
 Źródła są pytane po kolei. Na jedno gra czeka najwyżej 4 sekundy, na całość 12, a zegar rundy wtedy stoi. Źródło, które zawiedzie, jest pomijane przez minutę. Wynik, także negatywny, zostaje w `localStorage` na 30 dni. Potwierdzone hasło daje stałe 40 pkt (`EXTERNAL_POINTS`). Nowe źródło dopisuje się do listy `SOURCES` w `app.js`.
 
 Cytatów, past, virali oraz polityków i celebrytów żadne z tych źródeł nie potwierdza wiarygodnie, więc tam liczy się tylko baza. Daily i tryb testowy rozpoznają odpowiedzi po stronie serwera i nie korzystają z tych źródeł.
+
+## Automatyzacja transkryptów i danych gry
+
+[Pipeline danych z YouTube](PIPELINE.md) opisuje synchronizację kanałów, analizę z dowodami, import do PostgreSQL i przekazanie propozycji do panelu moderacji.

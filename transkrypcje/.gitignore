@@ -1,0 +1,4 @@
+.dependencies/
+transkrypty/
+__pycache__/
+.pipeline/
