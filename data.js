@@ -7,6 +7,7 @@
     id        krótki, unikalny identyfikator
     name      nazwa na pasku nad pytaniem
     question  pytanie, które widzi gracz
+    tags      tagi wspólne dla wszystkich haseł w kategorii
     answers   lista odpowiedzi
 
   Odpowiedź:
@@ -17,6 +18,9 @@
     points            od 1 do 100: im mniej znane, tym więcej
     context           1-2 zdania wyjaśnienia
     popularitySource  skąd taka liczba punktów
+    tags              (opcjonalne) krótkie etykiety: platforma, okres, typ lub nurt. Gracz widzi je przy wyniku,
+                      a dopisane do odpowiedzi pomagają rozpoznać hasło. Rok tylko, gdy jest potwierdzony.
+    verify            (opcjonalne) czego nie udało się potwierdzić, np. ["rok"]. Gra tego nie pokazuje.
 
   Jak powstały punkty:
     1-24    mainstream: miliony subskrypcji lub wyświetleń, tematy z ogólnopolskich mediów
@@ -32,6 +36,7 @@
 const CATEGORIES = [
   {
     id: "youtuber",
+    tags: ["youtube"],
     name: "Polski YouTube",
     question: "Wymień polskiego youtubera albo polski kanał na YouTubie",
     answers: [
@@ -152,6 +157,7 @@ const CATEGORIES = [
 
   {
     id: "wczesny-youtube",
+    tags: ["youtube", "do ok. 2013"],
     name: "Wczesny YouTube",
     question: "Wymień legendarną postać z wczesnego polskiego YouTube'a (mniej więcej do 2013 roku)",
     answers: [
@@ -221,6 +227,7 @@ const CATEGORIES = [
 
   {
     id: "pasta",
+    tags: ["pasta"],
     name: "Pasty",
     question: "Wymień znaną polską pastę internetową",
     answers: [
@@ -293,6 +300,7 @@ const CATEGORIES = [
 
   {
     id: "drama",
+    tags: ["drama"],
     name: "Dramy i afery",
     question: "Wymień głośną dramę lub aferę z polskiego internetu",
     answers: [
@@ -345,6 +353,7 @@ const CATEGORIES = [
 
   {
     id: "strona",
+    tags: ["strona www"],
     name: "Fora i strony",
     question: "Wymień kultową lub niszową polską stronę, forum albo serwis",
     answers: [
@@ -432,6 +441,7 @@ const CATEGORIES = [
 
   {
     id: "cytat",
+    tags: ["cytat"],
     name: "Kultowe cytaty",
     question: "Wymień kultowy cytat z polskiego internetu",
     answers: [
@@ -517,6 +527,7 @@ const CATEGORIES = [
 
   {
     id: "mem-osoba",
+    tags: ["mem"],
     name: "Politycy i celebryci",
     question: "Wymień polskiego polityka lub celebrytę, który stał się memem",
     answers: [
@@ -578,70 +589,72 @@ const CATEGORIES = [
 
   {
     id: "streamer",
+    tags: ["streaming"],
     name: "Twitch i Kick",
     question: "Wymień polskiego streamera lub streamerkę",
     answers: [
-      { answer: "Izak", aliases: ["Izak live", "Piotr Skowyrski", "IzakOOO"], points: 8, context: "Najbardziej znany polski komentator Counter-Strike'a i jeden z pionierów streamowania.", popularitySource: "YT: 2,16 mln subskrypcji." },
-      { answer: "Łatwogang", aliases: ["Piotr Hancke", "Latwogang"], points: 10, context: "W kwietniu 2026 poprowadził dziewięciodniowy stream charytatywny dla fundacji Cancer Fighters.", popularitySource: "Szac.: zbiórka z ogólnopolskich mediów." },
-      { answer: "Pasha", aliases: ["PashaBiceps", "Papito", "Jarosław Jarząbkowski"], points: 11, context: "Zwycięzca turnieju EMS One Katowice 2014 w barwach Virtus.pro, na streamach po prostu Papito.", popularitySource: "Szac.: rozpoznawalny także poza Polską." },
-      { answer: "Xayoo", aliases: ["Xayo"], points: 13, context: "Od League of Legends do rozmów o wszystkim, z jedną z najwierniejszych widowni w kraju.", popularitySource: "YT: 466 tys. subskrypcji samego kanału z fragmentami." },
-      { answer: "Young Multi", aliases: ["Multi", "Youngmulti", "Michał Rychlik"], points: 15, context: "Zaczynał od gier, został raperem, a potem jednym z najchętniej oglądanych streamerów.", popularitySource: "YT: 1,17 mln subskrypcji kanału live." },
-      { answer: "Mandzio", aliases: ["xMandzio"], points: 17, context: "Streamer i twórca wielkich konkursowych produkcji, między innymi „Gamemastera”.", popularitySource: "YT: 1,83 mln subskrypcji." },
-      { answer: "Boxdel", aliases: ["Michał Baron", "iDelti"], points: 19, context: "Twórca „Tajemnic internetu” i współwłaściciel Fame MMA, dawniej działający jako iDelti.", popularitySource: "Szac.: rozpoznawalny dzięki freak fightom." },
-      { answer: "Dizowskyy", aliases: ["Dizowski", "Disowskyy", "Dizo"], points: 20, context: "Szybki humor, gry i bardzo młoda widownia.", popularitySource: "YT: 2,15 mln subskrypcji." },
-      { answer: "Nitro", aliases: ["Nitrozyniak", "Sergiusz Górski"], points: 22, context: "Komentator internetowych afer, który sam regularnie bywał ich częścią.", popularitySource: "Szac.: bardzo znany w środowisku freak fightów i dram." },
-      { answer: "EWROON", aliases: ["Ewron", "Ewroon"], points: 24, context: "Znany z luźnych rozmów, talk-show na żywo i współprac z innymi streamerami.", popularitySource: "Szac.: czołówka polskiego Twitcha przez wiele lat." },
-      { answer: "Daniel Magical", aliases: ["Magical"], points: 25, context: "Jego transmisje z domu wywołały ogólnopolską debatę o patostreamingu.", popularitySource: "Szac.: opisywany w ogólnopolskich mediach." },
-      { answer: "Bonkol", aliases: ["Bonkol live"], points: 27, context: "Wieloletni streamer gier i autor popularnych kompilacji.", popularitySource: "YT: 619 tys. subskrypcji." },
-      { answer: "Pago", aliases: ["Pago3"], points: 29, context: "Znany z głośnego śmiechu, gier i streamów kończących się nad ranem.", popularitySource: "YT: fragmenty po kilkadziesiąt tysięcy wyświetleń dziennie." },
-      { answer: "Mamm0n", aliases: ["Mamon", "Mammon", "Kamilek"], points: 30, context: "Polski partner Twitcha, który sam przedstawia się na Kicku jako „nerwus i gracz komputerowy”.", popularitySource: "Szac.: ok. 240 tys. obserwujących na Twitchu, klipy obecne w całym polskim internecie." },
-      { answer: "Paris Platynov", aliases: ["Parisplatynov", "Paris"], points: 31, context: "Showman, którego streamy częściej przypominają kabaret niż rozgrywkę.", popularitySource: "YT: 437 tys. subskrypcji." },
-      { answer: "RockAlone", aliases: ["Rock", "RockAlone2k", "Remigiusz Maciaszek", "Rock Play"], points: 32, context: "Remigiusz Maciaszek, narrator wielkich serii z gier RPG.", popularitySource: "YT: kanały mają 1,44 mln i 515 tys. subskrypcji." },
-      { answer: "Kasix", aliases: [], points: 33, context: "Jedna z najdłużej działających i najpopularniejszych polskich streamerek.", popularitySource: "YT: 387 tys. subskrypcji." },
-      { answer: "Rafonix", aliases: ["Rafonix TV"], points: 33, context: "Znany z wulgarnych „śmiesznych telefonów”, które do dziś krążą w reuploadach.", popularitySource: "YT: reuploady do 601 tys. wyświetleń." },
-      { answer: "Nervarien", aliases: ["Nerv", "Nerwarien"], points: 36, context: "Weteran polskiej sceny League of Legends.", popularitySource: "YT: 505 tys. subskrypcji, szczyt w poprzedniej dekadzie." },
-      { answer: "Nieuczesana", aliases: [], points: 38, context: "Streamerka znana z gier i dystansu do siebie.", popularitySource: "YT: 336 tys. subskrypcji." },
-      { answer: "Merghani", aliases: [], points: 41, context: "Najlepszy streamer GTA w Złotych Antosiach 2024.", popularitySource: "Szac.: laureat Złotych Antosi, dużo reuploadów na YouTubie." },
-      { answer: "Leh", aliases: ["Leh TV", "Lehu"], points: 42, context: "Lubi serie w grach fabularnych i spokojniejsze tempo.", popularitySource: "YT: 384 tys. subskrypcji." },
-      { answer: "Bandura", aliases: ["BanduraCartel", "Bandura Cartel"], points: 43, context: "Nagrania z ekipą Bungee i kanał BanduraCartel.", popularitySource: "YT: 400 tys. subskrypcji." },
-      { answer: "MrDzinold", aliases: ["Dzinold", "Mr Dzinold"], points: 44, context: "Najlepszy streamer Counter-Strike'a w Złotych Antosiach 2025.", popularitySource: "YT: 379 tys. subskrypcji." },
-      { answer: "NewMulti", aliases: ["Newmultishow", "NewMulti2k"], points: 45, context: "Streamer z długim stażem. Mimo podobnego pseudonimu to ktoś inny niż Young Multi.", popularitySource: "YT: 313 tys. subskrypcji." },
-      { answer: "MokrySuchar", aliases: ["Mokry Suchar"], points: 46, context: "Najlepszy streamer IRL w plebiscycie Złote Antosie w 2024 i 2025 roku.", popularitySource: "Szac.: dwukrotny laureat Złotych Antosi." },
-      { answer: "Popo", aliases: ["xntentacion", "Popo xntentacion"], points: 47, context: "Uwielbiany za humor i absurdalne sytuacje na żywo.", popularitySource: "YT: 159 tys. subskrypcji." },
-      { answer: "NEEX", aliases: ["Neexcsgo"], points: 48, context: "Najlepszy streamer Counter-Strike'a w Złotych Antosiach 2024.", popularitySource: "Szac.: laureat Złotych Antosi, znany głównie graczom CS-a." },
-      { answer: "Medusa", aliases: ["Medusa KNG", "MedusaKNG", "KongoTV"], points: 49, context: "Zaczynała się od śmiesznych telefonów i Omegle, a potem przyszły ekipa KongoTV i transmisje IRL.", popularitySource: "YT: utwór „Kongo” ma 1,4 mln wyświetleń." },
-      { answer: "Overpow", aliases: ["Overpow live"], points: 50, context: "Profesjonalny gracz League of Legends, który przeniósł się na streamy.", popularitySource: "Szac.: znany przede wszystkim fanom LoL-a." },
-      { answer: "Disstream", aliases: ["Dis"], points: 51, context: "Streamer z ery donejtów, pamiętany z filmu „Dis vs donejty”.", popularitySource: "YT: film ma 2,2 mln wyświetleń." },
-      { answer: "Gucio", aliases: ["H2P Gucio", "H2P_Gucio"], points: 52, context: "Jeden z najbardziej doświadczonych polskich streamerów.", popularitySource: "YT: 131 tys. subskrypcji." },
-      { answer: "Remsua", aliases: [], points: 53, context: "Nagroda za shota roku w Złotych Antosiach 2025.", popularitySource: "Szac.: laureat plebiscytu, znany stałym widzom Twitcha." },
-      { answer: "Franio", aliases: [], points: 54, context: "Streamer z mocną, stałą społecznością na czacie.", popularitySource: "YT: 145 tys. subskrypcji." },
-      { answer: "Cinkrof", aliases: [], points: 55, context: "Streamer kojarzony ostatnio z duetu i wspólnych wyzwań z Mamm0nem.", popularitySource: "YT: klipy po 40-70 tys. wyświetleń." },
-      { answer: "Rybson", aliases: ["Rybsonlol", "Rybson lol"], points: 56, context: "Streamer wywodzący się ze społeczności League of Legends.", popularitySource: "YT: 136 tys. subskrypcji." },
-      { answer: "Bagieta", aliases: ["Sierżant Bagieta"], points: 57, context: "Policjant z internetu, nagrodzony w Złotych Antosiach 2025 w kategorii fart lub niefart roku.", popularitySource: "Szac.: laureat Złotych Antosi." },
-      { answer: "Kiszak", aliases: [], points: 58, context: "Gra, komentuje branżę i nie owija w bawełnę.", popularitySource: "YT: 143 tys. subskrypcji." },
-      { answer: "Sinmivak", aliases: [], points: 59, context: "Streamer League of Legends znany z wyzwania z losową postacią od A do Z.", popularitySource: "Szac.: znany głównie graczom LoL-a." },
-      { answer: "Navcia", aliases: [], points: 60, context: "Streamerka znana ze wspólnych transmisji z Kasix.", popularitySource: "YT: 92 tys. subskrypcji." },
-      { answer: "Kasia Babis", aliases: ["Babis", "Babis Media Live"], points: 62, context: "Rysowniczka i streamerka komentująca politykę na kanale Babis Media Live.", popularitySource: "YT: 83 tys. subskrypcji." },
-      { answer: "Japczan", aliases: [], points: 63, context: "Streamer, którego najlepsze momenty trafiają na osobny kanał z shotami.", popularitySource: "YT: 41 tys. subskrypcji, wymieniany w podsumowaniach 2026 roku." },
-      { answer: "Diables", aliases: ["Diabless"], points: 64, context: "Rozpoznawalny głos polskich streamów.", popularitySource: "YT: 75 tys. subskrypcji." },
-      { answer: "Szeliga", aliases: [], points: 65, context: "„Typowy streamer” według wyników Złotych Antosi 2025.", popularitySource: "Szac.: laureat Złotych Antosi." },
-      { answer: "Vysotzky", aliases: ["Vysotzki", "Wysocki"], points: 66, context: "Od lat obecny w ścisłym gronie polskich streamerów.", popularitySource: "YT: 76 tys. subskrypcji." },
-      { answer: "DiscoKarol", aliases: ["Disco Karol"], points: 67, context: "Członek streamerskiej grupy Brokies.", popularitySource: "YT: 58 tys. subskrypcji." },
-      { answer: "Mork", aliases: [], points: 68, context: "Lubi rozmowy z czatem i podróże na żywo.", popularitySource: "YT: 12,5 tys. subskrypcji, znany prawie tylko z transmisji." },
-      { answer: "Brokies", aliases: [], points: 70, context: "Grupa streamerska, którą tworzą DiscoKarol, Dajczman i Pirlo.", popularitySource: "Szac.: znana głównie stałym widzom Twitcha." },
-      { answer: "Kubon", aliases: ["Kubon1"], points: 72, context: "Były zawodnik League of Legends i weteran polskiej sceny.", popularitySource: "YT: 80 tys. subskrypcji." },
-      { answer: "Matiskater", aliases: [], points: 74, context: "Streamer, który ostatnio przechodzi głównie horrory.", popularitySource: "YT: 42 tys. subskrypcji." },
-      { answer: "arQuel", aliases: ["Arquel lol"], points: 75, context: "Postać dobrze znana starszym fanom League of Legends.", popularitySource: "YT: 70,5 tys. subskrypcji." },
-      { answer: "Delord", aliases: ["Delordione"], points: 78, context: "Weteran streamów, kojarzony ze społecznością League of Legends.", popularitySource: "YT: filmy po ok. 50 tys. wyświetleń." },
-      { answer: "Ur Queeen", aliases: ["Urqueeen", "Ur Queen"], points: 81, context: "Streamerka, którą łatwiej spotkać na Twitchu niż na YouTubie.", popularitySource: "YT: 20 tys. subskrypcji." },
-      { answer: "Zony", aliases: [], points: 84, context: "Streamer IRL z czasów pierwszych polskich kompilacji shotów.", popularitySource: "Szac.: pamiętany głównie z archiwalnych kompilacji." },
-      { answer: "RandomBruce", aliases: ["RandomBruceTV", "Random Bruce", "Bruce"], points: 88, context: "Streamer z długim stażem i niewielkim, wiernym gronem widzów.", popularitySource: "YT: 5,2 tys. subskrypcji." },
-      { answer: "Furazek", aliases: [], points: 92, context: "Kojarzony między innymi z polską sceną GTA RP.", popularitySource: "YT: klipy po ok. 1 tys. wyświetleń." },
+      { answer: "Izak", aliases: ["Izak live", "Piotr Skowyrski", "IzakOOO"], points: 8, context: "Najbardziej znany polski komentator Counter-Strike'a i jeden z pionierów streamowania.", popularitySource: "YT: 2,16 mln subskrypcji.", tags: ["youtube", "counter-strike", "komentator esportu"], verify: ["okres działalności"] },
+      { answer: "Łatwogang", aliases: ["Piotr Hancke", "Latwogang"], points: 10, context: "W kwietniu 2026 poprowadził dziewięciodniowy stream charytatywny dla fundacji Cancer Fighters.", popularitySource: "Szac.: zbiórka z ogólnopolskich mediów.", tags: ["2026", "stream charytatywny"] },
+      { answer: "Pasha", aliases: ["PashaBiceps", "Papito", "Jarosław Jarząbkowski"], points: 11, context: "Zwycięzca turnieju EMS One Katowice 2014 w barwach Virtus.pro, na streamach po prostu Papito.", popularitySource: "Szac.: rozpoznawalny także poza Polską.", tags: ["counter-strike", "esport", "2014"], verify: ["okres działalności"] },
+      { answer: "Xayoo", aliases: ["Xayo"], points: 13, context: "Od League of Legends do rozmów o wszystkim, z jedną z najwierniejszych widowni w kraju.", popularitySource: "YT: 466 tys. subskrypcji samego kanału z fragmentami.", tags: ["youtube", "league of legends", "rozmowy"], verify: ["okres działalności"] },
+      { answer: "Young Multi", aliases: ["Multi", "Youngmulti", "Michał Rychlik"], points: 15, context: "Zaczynał od gier, został raperem, a potem jednym z najchętniej oglądanych streamerów.", popularitySource: "YT: 1,17 mln subskrypcji kanału live.", tags: ["youtube", "gaming", "rap"], verify: ["okres działalności"] },
+      { answer: "Mandzio", aliases: ["xMandzio"], points: 17, context: "Streamer i twórca wielkich konkursowych produkcji, między innymi „Gamemastera”.", popularitySource: "YT: 1,83 mln subskrypcji.", tags: ["youtube", "konkursy"], verify: ["okres działalności"] },
+      { answer: "Boxdel", aliases: ["Michał Baron", "iDelti"], points: 19, context: "Twórca „Tajemnic internetu” i współwłaściciel Fame MMA, dawniej działający jako iDelti.", popularitySource: "Szac.: rozpoznawalny dzięki freak fightom.", tags: ["fame mma", "freak fighty"], verify: ["okres działalności"] },
+      { answer: "Dizowskyy", aliases: ["Dizowski", "Disowskyy", "Dizo"], points: 20, context: "Szybki humor, gry i bardzo młoda widownia.", popularitySource: "YT: 2,15 mln subskrypcji.", tags: ["youtube", "gaming", "humor"], verify: ["okres działalności"] },
+      { answer: "Nitro", aliases: ["Nitrozyniak", "Sergiusz Górski"], points: 22, context: "Komentator internetowych afer, który sam regularnie bywał ich częścią.", popularitySource: "Szac.: bardzo znany w środowisku freak fightów i dram.", tags: ["commentary", "freak fighty", "dramy"], verify: ["okres działalności"] },
+      { answer: "EWROON", aliases: ["Ewron", "Ewroon"], points: 24, context: "Znany z luźnych rozmów, talk-show na żywo i współprac z innymi streamerami.", popularitySource: "Szac.: czołówka polskiego Twitcha przez wiele lat.", tags: ["twitch", "rozmowy", "talk-show"], verify: ["okres działalności"] },
+      { answer: "Daniel Magical", aliases: ["Magical"], points: 25, context: "Jego transmisje z domu wywołały ogólnopolską debatę o patostreamingu.", popularitySource: "Szac.: opisywany w ogólnopolskich mediach.", tags: ["patostreaming"], verify: ["okres działalności"] },
+      { answer: "Bonkol", aliases: ["Bonkol live"], points: 27, context: "Wieloletni streamer gier i autor popularnych kompilacji.", popularitySource: "YT: 619 tys. subskrypcji.", tags: ["youtube", "gaming", "kompilacje"], verify: ["okres działalności"] },
+      { answer: "Pago", aliases: ["Pago3"], points: 29, context: "Znany z głośnego śmiechu, gier i streamów kończących się nad ranem.", popularitySource: "YT: fragmenty po kilkadziesiąt tysięcy wyświetleń dziennie.", tags: ["gaming", "nocne streamy"], verify: ["okres działalności"] },
+      { answer: "Mamm0n", aliases: ["Mamon", "Mammon", "Kamilek"], points: 30, context: "Polski partner Twitcha, który sam przedstawia się na Kicku jako „nerwus i gracz komputerowy”.", popularitySource: "Szac.: ok. 240 tys. obserwujących na Twitchu, klipy obecne w całym polskim internecie.", tags: ["twitch", "kick", "gaming"], verify: ["okres działalności"] },
+      { answer: "Paris Platynov", aliases: ["Parisplatynov", "Paris"], points: 31, context: "Showman, którego streamy częściej przypominają kabaret niż rozgrywkę.", popularitySource: "YT: 437 tys. subskrypcji.", tags: ["youtube", "show"], verify: ["okres działalności"] },
+      { answer: "RockAlone", aliases: ["Rock", "RockAlone2k", "Remigiusz Maciaszek", "Rock Play"], points: 32, context: "Remigiusz Maciaszek, narrator wielkich serii z gier RPG.", popularitySource: "YT: kanały mają 1,44 mln i 515 tys. subskrypcji.", tags: ["youtube", "gaming", "rpg"], verify: ["okres działalności"] },
+      { answer: "Kasix", aliases: [], points: 33, context: "Jedna z najdłużej działających i najpopularniejszych polskich streamerek.", popularitySource: "YT: 387 tys. subskrypcji.", tags: ["youtube", "streamerka"], verify: ["okres działalności"] },
+      { answer: "Rafonix", aliases: ["Rafonix TV"], points: 33, context: "Znany z wulgarnych „śmiesznych telefonów”, które do dziś krążą w reuploadach.", popularitySource: "YT: reuploady do 601 tys. wyświetleń.", tags: ["śmieszne telefony"], verify: ["okres działalności"] },
+      { answer: "Nervarien", aliases: ["Nerv", "Nerwarien"], points: 36, context: "Weteran polskiej sceny League of Legends.", popularitySource: "YT: 505 tys. subskrypcji, szczyt w poprzedniej dekadzie.", tags: ["youtube", "league of legends"], verify: ["okres działalności"] },
+      { answer: "Nieuczesana", aliases: [], points: 38, context: "Streamerka znana z gier i dystansu do siebie.", popularitySource: "YT: 336 tys. subskrypcji.", tags: ["youtube", "streamerka", "gaming"], verify: ["okres działalności"] },
+      { answer: "Merghani", aliases: [], points: 41, context: "Najlepszy streamer GTA w Złotych Antosiach 2024.", popularitySource: "Szac.: laureat Złotych Antosi, dużo reuploadów na YouTubie.", tags: ["gta", "złote antosie 2024"], verify: ["okres działalności"] },
+      { answer: "Leh", aliases: ["Leh TV", "Lehu"], points: 42, context: "Lubi serie w grach fabularnych i spokojniejsze tempo.", popularitySource: "YT: 384 tys. subskrypcji.", tags: ["youtube", "gaming", "gry fabularne"], verify: ["okres działalności"] },
+      { answer: "Bandura", aliases: ["BanduraCartel", "Bandura Cartel"], points: 43, context: "Nagrania z ekipą Bungee i kanał BanduraCartel.", popularitySource: "YT: 400 tys. subskrypcji.", tags: ["youtube", "bungee"], verify: ["okres działalności"] },
+      { answer: "MrDzinold", aliases: ["Dzinold", "Mr Dzinold"], points: 44, context: "Najlepszy streamer Counter-Strike'a w Złotych Antosiach 2025.", popularitySource: "YT: 379 tys. subskrypcji.", tags: ["youtube", "counter-strike", "złote antosie 2025"], verify: ["okres działalności"] },
+      { answer: "NewMulti", aliases: ["Newmultishow", "NewMulti2k"], points: 45, context: "Streamer z długim stażem. Mimo podobnego pseudonimu to ktoś inny niż Young Multi.", popularitySource: "YT: 313 tys. subskrypcji.", tags: ["youtube"], verify: ["okres działalności"] },
+      { answer: "MokrySuchar", aliases: ["Mokry Suchar"], points: 46, context: "Najlepszy streamer IRL w plebiscycie Złote Antosie w 2024 i 2025 roku.", popularitySource: "Szac.: dwukrotny laureat Złotych Antosi.", tags: ["irl", "złote antosie 2024", "złote antosie 2025"], verify: ["okres działalności"] },
+      { answer: "Popo", aliases: ["xntentacion", "Popo xntentacion"], points: 47, context: "Uwielbiany za humor i absurdalne sytuacje na żywo.", popularitySource: "YT: 159 tys. subskrypcji.", tags: ["youtube", "humor"], verify: ["okres działalności"] },
+      { answer: "NEEX", aliases: ["Neexcsgo"], points: 48, context: "Najlepszy streamer Counter-Strike'a w Złotych Antosiach 2024.", popularitySource: "Szac.: laureat Złotych Antosi, znany głównie graczom CS-a.", tags: ["counter-strike", "złote antosie 2024"], verify: ["okres działalności"] },
+      { answer: "Medusa", aliases: ["Medusa KNG", "MedusaKNG", "KongoTV"], points: 49, context: "Zaczynała się od śmiesznych telefonów i Omegle, a potem przyszły ekipa KongoTV i transmisje IRL.", popularitySource: "YT: utwór „Kongo” ma 1,4 mln wyświetleń.", tags: ["irl", "śmieszne telefony", "omegle", "kongotv"], verify: ["okres działalności"] },
+      { answer: "Overpow", aliases: ["Overpow live"], points: 50, context: "Profesjonalny gracz League of Legends, który przeniósł się na streamy.", popularitySource: "Szac.: znany przede wszystkim fanom LoL-a.", tags: ["league of legends", "esport"], verify: ["okres działalności"] },
+      { answer: "Disstream", aliases: ["Dis"], points: 51, context: "Streamer z ery donejtów, pamiętany z filmu „Dis vs donejty”.", popularitySource: "YT: film ma 2,2 mln wyświetleń.", tags: ["donejty"], verify: ["okres działalności"] },
+      { answer: "Gucio", aliases: ["H2P Gucio", "H2P_Gucio"], points: 52, context: "Jeden z najbardziej doświadczonych polskich streamerów.", popularitySource: "YT: 131 tys. subskrypcji.", tags: ["youtube"], verify: ["okres działalności"] },
+      { answer: "Remsua", aliases: [], points: 53, context: "Nagroda za shota roku w Złotych Antosiach 2025.", popularitySource: "Szac.: laureat plebiscytu, znany stałym widzom Twitcha.", tags: ["twitch", "złote antosie 2025"], verify: ["okres działalności"] },
+      { answer: "Franio", aliases: [], points: 54, context: "Streamer z mocną, stałą społecznością na czacie.", popularitySource: "YT: 145 tys. subskrypcji.", tags: ["youtube"], verify: ["okres działalności"] },
+      { answer: "Cinkrof", aliases: [], points: 55, context: "Streamer kojarzony ostatnio z duetu i wspólnych wyzwań z Mamm0nem.", popularitySource: "YT: klipy po 40-70 tys. wyświetleń.", tags: ["duety", "wyzwania"], verify: ["okres działalności"] },
+      { answer: "Rybson", aliases: ["Rybsonlol", "Rybson lol"], points: 56, context: "Streamer wywodzący się ze społeczności League of Legends.", popularitySource: "YT: 136 tys. subskrypcji.", tags: ["youtube", "league of legends"], verify: ["okres działalności"] },
+      { answer: "Bagieta", aliases: ["Sierżant Bagieta"], points: 57, context: "Policjant z internetu, nagrodzony w Złotych Antosiach 2025 w kategorii fart lub niefart roku.", popularitySource: "Szac.: laureat Złotych Antosi.", tags: ["policjant", "złote antosie 2025"], verify: ["okres działalności"] },
+      { answer: "Kiszak", aliases: [], points: 58, context: "Gra, komentuje branżę i nie owija w bawełnę.", popularitySource: "YT: 143 tys. subskrypcji.", tags: ["youtube", "gaming", "branża gier"], verify: ["okres działalności"] },
+      { answer: "Sinmivak", aliases: [], points: 59, context: "Streamer League of Legends znany z wyzwania z losową postacią od A do Z.", popularitySource: "Szac.: znany głównie graczom LoL-a.", tags: ["league of legends", "wyzwania"], verify: ["okres działalności"] },
+      { answer: "Navcia", aliases: [], points: 60, context: "Streamerka znana ze wspólnych transmisji z Kasix.", popularitySource: "YT: 92 tys. subskrypcji.", tags: ["youtube", "streamerka"], verify: ["okres działalności"] },
+      { answer: "Kasia Babis", aliases: ["Babis", "Babis Media Live"], points: 62, context: "Rysowniczka i streamerka komentująca politykę na kanale Babis Media Live.", popularitySource: "YT: 83 tys. subskrypcji.", tags: ["youtube", "streamerka", "polityka", "rysowniczka"], verify: ["okres działalności"] },
+      { answer: "Japczan", aliases: [], points: 63, context: "Streamer, którego najlepsze momenty trafiają na osobny kanał z shotami.", popularitySource: "YT: 41 tys. subskrypcji, wymieniany w podsumowaniach 2026 roku.", tags: ["youtube", "shoty"], verify: ["okres działalności"] },
+      { answer: "Diables", aliases: ["Diabless"], points: 64, context: "Rozpoznawalny głos polskich streamów.", popularitySource: "YT: 75 tys. subskrypcji.", tags: ["youtube"], verify: ["okres działalności"] },
+      { answer: "Szeliga", aliases: [], points: 65, context: "„Typowy streamer” według wyników Złotych Antosi 2025.", popularitySource: "Szac.: laureat Złotych Antosi.", tags: ["złote antosie 2025"], verify: ["okres działalności"] },
+      { answer: "Vysotzky", aliases: ["Vysotzki", "Wysocki"], points: 66, context: "Od lat obecny w ścisłym gronie polskich streamerów.", popularitySource: "YT: 76 tys. subskrypcji.", tags: ["youtube"], verify: ["okres działalności"] },
+      { answer: "DiscoKarol", aliases: ["Disco Karol"], points: 67, context: "Członek streamerskiej grupy Brokies.", popularitySource: "YT: 58 tys. subskrypcji.", tags: ["youtube", "brokies"], verify: ["okres działalności"] },
+      { answer: "Mork", aliases: [], points: 68, context: "Lubi rozmowy z czatem i podróże na żywo.", popularitySource: "YT: 12,5 tys. subskrypcji, znany prawie tylko z transmisji.", tags: ["youtube", "rozmowy", "podróże", "irl"], verify: ["okres działalności"] },
+      { answer: "Brokies", aliases: [], points: 70, context: "Grupa streamerska, którą tworzą DiscoKarol, Dajczman i Pirlo.", popularitySource: "Szac.: znana głównie stałym widzom Twitcha.", tags: ["twitch", "grupa"], verify: ["okres działalności"] },
+      { answer: "Kubon", aliases: ["Kubon1"], points: 72, context: "Były zawodnik League of Legends i weteran polskiej sceny.", popularitySource: "YT: 80 tys. subskrypcji.", tags: ["youtube", "league of legends", "esport"], verify: ["okres działalności"] },
+      { answer: "Matiskater", aliases: [], points: 74, context: "Streamer, który ostatnio przechodzi głównie horrory.", popularitySource: "YT: 42 tys. subskrypcji.", tags: ["youtube", "gaming", "horrory"], verify: ["okres działalności"] },
+      { answer: "arQuel", aliases: ["Arquel lol"], points: 75, context: "Postać dobrze znana starszym fanom League of Legends.", popularitySource: "YT: 70,5 tys. subskrypcji.", tags: ["youtube", "league of legends"], verify: ["okres działalności"] },
+      { answer: "Delord", aliases: ["Delordione"], points: 78, context: "Weteran streamów, kojarzony ze społecznością League of Legends.", popularitySource: "YT: filmy po ok. 50 tys. wyświetleń.", tags: ["youtube", "league of legends"], verify: ["okres działalności"] },
+      { answer: "Ur Queeen", aliases: ["Urqueeen", "Ur Queen"], points: 81, context: "Streamerka, którą łatwiej spotkać na Twitchu niż na YouTubie.", popularitySource: "YT: 20 tys. subskrypcji.", tags: ["youtube", "twitch", "streamerka"], verify: ["okres działalności"] },
+      { answer: "Zony", aliases: [], points: 84, context: "Streamer IRL z czasów pierwszych polskich kompilacji shotów.", popularitySource: "Szac.: pamiętany głównie z archiwalnych kompilacji.", tags: ["irl", "shoty"], verify: ["okres działalności"] },
+      { answer: "RandomBruce", aliases: ["RandomBruceTV", "Random Bruce", "Bruce"], points: 88, context: "Streamer z długim stażem i niewielkim, wiernym gronem widzów.", popularitySource: "YT: 5,2 tys. subskrypcji.", tags: ["youtube"], verify: ["okres działalności"] },
+      { answer: "Furazek", aliases: [], points: 92, context: "Kojarzony między innymi z polską sceną GTA RP.", popularitySource: "YT: klipy po ok. 1 tys. wyświetleń.", tags: ["gta rp"], verify: ["okres działalności"] },
     ]
   },
 
   {
     id: "viral",
+    tags: ["viral"],
     name: "Virale",
     question: "Wymień polski filmik, który stał się internetowym hitem",
     answers: [
@@ -734,6 +747,7 @@ const CATEGORIES = [
 
   {
     id: "gra",
+    tags: ["gra"],
     name: "Gry z kafejki",
     question: "Wymień grę MMO, przeglądarkową albo pecetową, w którą zagrywał się polski internet (bez flashówek i .io)",
     answers: [
@@ -813,6 +827,7 @@ const CATEGORIES = [
   },
   {
     id: "flash",
+    tags: ["gra przeglądarkowa"],
     name: "Gry flash i .io",
     question: "Wymień grę flash, .io albo inną małą grę odpalaną w przeglądarce",
     answers: [
@@ -873,6 +888,7 @@ const CATEGORIES = [
   },
   {
     id: "relikt",
+    tags: ["stary internet"],
     name: "Relikty starego internetu",
     question: "Wymień program, usługę lub zjawisko ze starego polskiego internetu",
     answers: [
@@ -904,6 +920,7 @@ const CATEGORIES = [
 
   {
     id: "seria",
+    tags: ["seria internetowa"],
     name: "Serie i animacje",
     question: "Wymień polską internetową serię, animację lub program",
     answers: [
@@ -962,6 +979,7 @@ const CATEGORIES = [
 
   {
     id: "slang",
+    tags: ["slang"],
     name: "Slang z sieci",
     question: "Wymień słowo lub zwrot z polskiego slangu internetowego",
     answers: [
@@ -1050,6 +1068,7 @@ const CATEGORIES = [
 
   {
     id: "mem",
+    tags: ["mem"],
     name: "Memy i archetypy",
     question: "Wymień postać lub motyw z polskich memów",
     answers: [

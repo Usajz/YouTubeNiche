@@ -58,6 +58,13 @@
               <label class="choice"><input type="radio" name="timer" value="off"><span>Tryb chill<small>bez limitu czasu</small></span></label>
             </div>
           </fieldset>
+          <fieldset>
+            <legend>Odpowiedzi spoza bazy</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="wiki" value="on" checked><span>Sprawdzaj<small>pytaj polską Wikipedię</small></span></label>
+              <label class="choice"><input type="radio" name="wiki" value="off"><span>Tylko baza<small>bez łączenia z siecią</small></span></label>
+            </div>
+          </fieldset>
           <button type="submit" class="btn btn-main">Zacznij grę</button>
         </div>
       </form>
@@ -83,7 +90,7 @@
           <form id="answer-form" class="answer-form" autocomplete="off">
             <label for="answer-input" class="sr-only">Twoja odpowiedź</label>
             <input id="answer-input" type="text" maxlength="80" placeholder="Twoja odpowiedź" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-describedby="message">
-            <button type="submit" class="btn btn-main">Sprawdź</button>
+            <button type="submit" id="answer-submit" class="btn btn-main">Sprawdź</button>
           </form>
           <p id="message" class="message" role="status"></p>
           <button type="button" id="skip" class="btn btn-quiet">Pomiń rundę</button>
@@ -97,12 +104,14 @@
               <p id="result-tier" class="result-tier"></p>
             </div>
           </div>
+          <ul id="result-tags" class="tags" aria-label="Tagi odpowiedzi"></ul>
           <p id="result-context" class="result-context"></p>
           <p id="result-source" class="result-source"></p>
           <div id="result-gauge"></div>
           <div id="best-box" class="best">
             <h2>Najbardziej niszowa odpowiedź</h2>
             <p class="best-name"><strong id="best-answer"></strong> <span id="best-points"></span></p>
+            <ul id="best-tags" class="tags" aria-label="Tagi najbardziej niszowej odpowiedzi"></ul>
             <p id="best-context"></p>
             <p id="best-source" class="result-source"></p>
           </div>

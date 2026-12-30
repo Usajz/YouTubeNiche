@@ -29,3 +29,17 @@ Ustaw w Netlify produkcyjne zmienne `DATABASE_URL` (adres połączenia Neon z ro
 Tryb testowy w wersji online zapisuje bieżącą rozgrywkę w osobnej tabeli na 24 godziny. Dzięki temu kolejne rundy działają także po zmianie instancji funkcji. Próby testowe nie wchodzą do statystyk Daily.
 
 Lokalne `npm start` nadal korzysta z SQLite i tej samej logiki gry.
+
+## Tagi, aliasy i Wikipedia
+
+Hasło w `data.js` może mieć pola `tags` (krótkie etykiety widoczne przy wyniku) i `verify` (czego nie udało się potwierdzić). Oba są opcjonalne. Kategoria ma własne `tags`, wspólne dla wszystkich haseł.
+
+Tagi uzupełniaj partiami:
+
+1. `node narzedzia/tagi.js status` pokazuje stan.
+2. `node narzedzia/tagi.js eksport youtuber 50` zapisuje do `partia.json` 50 haseł bez tagów.
+3. Uzupełnij `tags`, a w razie potrzeby `verify`, `newAliases` i `source`.
+4. `node narzedzia/tagi.js wczytaj` sprawdza partię i dopisuje ją do `data.js`.
+5. `node narzedzia/testy.js` uruchamia testy.
+
+W trybie losowym odpowiedź spoza bazy jest sprawdzana w polskiej Wikipedii (można to wyłączyć na starcie). Potwierdzone hasło daje stałe 40 pkt (`EXTERNAL_POINTS` w `app.js`), a wynik zostaje w `localStorage` na 30 dni. Daily i tryb testowy rozpoznają odpowiedzi po stronie serwera i nie korzystają z Wikipedii.

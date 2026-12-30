@@ -33,6 +33,18 @@ const FILLER = new Set([
   "pan", "pani", "ten", "ta", "to", "o", "z", "i", "w", "na", "pl", "com", "org", "net"
 ]);
 
+// Słowa zbyt ogólne, żeby same wskazywały hasło („Karol” to nie od razu Blowek).
+const GENERIC = new Set([
+  "aleksander", "angelika", "beata", "bogdan", "boguslaw", "bronislaw", "cezary", "daniel", "elzbieta", "grzegorz",
+  "henryk", "hubert", "jacek", "jaroslaw", "jerzy", "joanna", "karol", "karolina", "krystian", "krystyna",
+  "krzysiek", "krzysztof", "kuba", "ludwik", "lukasz", "maciej", "marcin", "marek", "mateusz", "michal", "mikolaj",
+  "monika", "natalia", "pawel", "piotr", "radoslaw", "remigiusz", "renata", "robert", "ryszard", "sebastian",
+  "sergiusz", "stanislaw", "sylwester", "szymon", "tadeusz", "tomasz", "weronika", "wojciech", "wojtek", "zbigniew",
+  "animacje", "blog", "ekipa", "game", "games", "gier", "gry", "happy", "historia", "internet", "internetowa", "live",
+  "minecraft", "online", "play", "polak", "polish", "polska", "polski", "programy", "radio", "random", "show",
+  "studio", "team", "wielki", "young", "youtube"
+]);
+
 /* ============================================================
    Rozpoznawanie odpowiedzi
    ============================================================ */
@@ -76,15 +88,18 @@ function editDistance(a, b) {
 }
 
 function allowedTypos(length) {
-  if (length < 4) return 0;
+  if (length < 5) return 0;  // „Friz” i „Fritz” to mogą być dwie różne osoby
   if (length < 8) return 1;
-  if (length < 14) return 2;
-  return 3;
+  if (length < 20) return 2;
+  return 3;                  // tylko długie cytaty
 }
+
+const isGeneric = (key) => key.split(" ").every((word) => GENERIC.has(word) || FILLER.has(word));
 
 // Czy „part” występuje w „whole” jako ciąg całych słów i stanowi jego istotną część?
 function isSubstantialPart(part, whole) {
   return part.length >= 4
+    && !isGeneric(part)
     && part.length / whole.length >= 0.4
     && ` ${whole} `.includes(` ${part} `);
 }
@@ -106,19 +121,37 @@ function matchScore(inputKey, answerKey) {
   return 0;
 }
 
-// Zwraca { status: "ok", entry } | { status: "ambiguous" } | { status: "none" }
+// Tagi hasła: najpierw własne, potem wspólne dla kategorii.
+function tagsOf(entry, category) {
+  return [...new Set([...(entry.tags ?? []), ...(category.tags ?? [])])];
+}
+
+// Odpowiedź bez słów, które są tagami danego hasła („leh youtube” = „leh”).
+function withoutTags(inputKey, tags) {
+  const tagWords = new Set(tags.flatMap((tag) => normalize(tag).split(" ")));
+  return inputKey.split(" ").filter((word) => !tagWords.has(word)).join(" ");
+}
+
+function entryScore(entry, category, inputKeys) {
+  const answerKeys = [entry.answer, ...entry.aliases].flatMap(keysOf);
+  const best = (keys) => Math.max(0, ...keys.flatMap((key) => answerKeys.map((answerKey) => matchScore(key, answerKey))));
+
+  const direct = best(inputKeys);
+  if (direct >= 2) return direct;
+  const tags = tagsOf(entry, category);
+  const tagged = best(inputKeys.map((key) => withoutTags(key, tags)).filter(Boolean));
+  // Odrobinę mniej niż trafienie bez pomocy tagów.
+  return tagged >= 2 ? tagged - 0.5 : direct;
+}
+
+// Zwraca { status: "ok", entry, score } | { status: "ambiguous" } | { status: "none" }
 function findAnswer(input, category) {
   const inputKeys = keysOf(input);
   let bestScore = 0;
   let matches = [];
 
   for (const entry of category.answers) {
-    let score = 0;
-    for (const name of [entry.answer, ...entry.aliases]) {
-      for (const answerKey of keysOf(name)) {
-        for (const inputKey of inputKeys) score = Math.max(score, matchScore(inputKey, answerKey));
-      }
-    }
+    const score = entryScore(entry, category, inputKeys);
     if (score > bestScore) {
       bestScore = score;
       matches = [entry];
@@ -129,7 +162,127 @@ function findAnswer(input, category) {
 
   if (matches.length === 0) return { status: "none" };
   if (matches.length > 1) return { status: "ambiguous" };
-  return { status: "ok", entry: matches[0] };
+  return { status: "ok", entry: matches[0], score: bestScore };
+}
+
+/* ============================================================
+   Odpowiedzi spoza bazy: polska Wikipedia (bez klucza API)
+   ============================================================ */
+
+const EXTERNAL_POINTS = 40;        // stała stawka, bo nie znamy prawdziwej popularności
+const WIKI_TIMEOUT_MS = 5000;
+const WIKI_CACHE_KEY = "iceberg-wiki-1";
+const WIKI_CACHE_DAYS = 30;
+const WIKI_CACHE_LIMIT = 300;
+
+// Artykuł musi pasować do wszystkich wzorców. Kategorii, których tu nie ma (cytaty, pasty, memy...),
+// Wikipedia nie potrafi wiarygodnie potwierdzić, więc o nie nie pytamy.
+const POLISH = /polsk|polsce|polak|polka/i;
+const WIKI_RULES = {
+  "youtuber": [POLISH, /youtuber|wideobloger|vloger|osobowości youtube|kana[łl]\S* (w serwisie |na )?youtube/i],
+  "streamer": [POLISH, /streamer|twitch|kick\.com/i],
+  "strona": [POLISH, /stron\S+ internetow|serwis\S* (internetow|społeczno)|portal|forum internetow|witryn/i],
+  "gra": [/gr[ay] (komputerow|przeglądarkow|wideo)|komputerow\S+ gr|mmo/i, /windows|mmo|przeglądark|ms-dos|komputer\S* osobist/i],
+  "flash": [/\bgr[aęy]\b/i, /flash|przeglądark/i],
+  "relikt": [/komunikator|oprogramowani|program komputerow|przeglądark\S+ internetow|usług\S+ internetow|protok[oó]ł|p2p|peer-to-peer/i],
+  "seria": [POLISH, /(serial|seria|program)\S* internetow|internetow\S+ (serial|seria|program)|web ?(serial|series)|(serial|seria|program)[^.]{0,120}youtube/i]
+};
+
+function readWikiCache() {
+  try {
+    const cache = JSON.parse(localStorage.getItem(WIKI_CACHE_KEY));
+    return cache && typeof cache === "object" && !Array.isArray(cache) ? cache : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeWikiCache(key, page) {
+  const entries = Object.entries({ ...readWikiCache(), [key]: { time: Date.now(), page } })
+    .sort((a, b) => b[1].time - a[1].time)
+    .slice(0, WIKI_CACHE_LIMIT);
+  try {
+    localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Brak miejsca albo zablokowany localStorage: gra działa dalej, tylko bez pamięci.
+  }
+}
+
+async function searchWikipedia(text, signal) {
+  const params = new URLSearchParams({
+    action: "query", format: "json", formatversion: "2", origin: "*",
+    generator: "search", gsrsearch: text, gsrlimit: "5",
+    prop: "extracts|categories|redirects|pageprops", ppprop: "disambiguation",
+    exintro: "1", explaintext: "1", exlimit: "max", cllimit: "max", clshow: "!hidden",
+    rdlimit: "max", rdnamespace: "0", rdshow: "!fragment"
+  });
+  const response = await fetch(`https://pl.wikipedia.org/w/api.php?${params}`, { signal });
+  if (!response.ok) throw new Error(`Wikipedia: ${response.status}`);
+  const data = await response.json();
+  if (data.error) throw new Error(data.error.info);
+  return (data.query?.pages ?? []).sort((a, b) => a.index - b.index);
+}
+
+// Zwraca { title, names, text } pierwszego artykułu, który ma właściwą nazwę i pasuje do kategorii.
+function pickWikiPage(pages, inputKeys, rules) {
+  for (const page of pages) {
+    if (page.pageprops?.disambiguation !== undefined) continue;
+    const names = [page.title, ...(page.redirects ?? []).map((redirect) => redirect.title)]
+      .map((name) => name.replace(/\s*\([^)]*\)$/, ""));
+    const sameName = names.some((name) => keysOf(name).some((nameKey) =>
+      inputKeys.some((inputKey) => matchScore(inputKey, nameKey) >= 2)));
+    if (!sameName) continue;
+    const text = page.extract ?? "";
+    // Dalej we wstępie padają luźne wzmianki („popularny też w Polsce”), więc liczy się tylko początek.
+    const about = [page.title, text.slice(0, 400), ...(page.categories ?? []).map((category) => category.title)].join("\n");
+    if (rules.every((rule) => rule.test(about))) {
+      return { title: page.title, names: names.slice(0, 20), text: text.slice(0, 600) };
+    }
+  }
+  return null;
+}
+
+function shortText(text) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= 240 ? clean : `${clean.slice(0, 240).replace(/\s+\S*$/, "")}…`;
+}
+
+function wikiEntry(page, category) {
+  // Jeśli artykuł opisuje hasło, które już mamy pod inną nazwą, liczą się punkty z bazy.
+  for (const name of page.names) {
+    const known = findAnswer(name, category);
+    if (known.status === "ok" && known.score === 3) return known.entry;
+  }
+  return {
+    answer: page.names[0], aliases: [], tags: ["spoza bazy"], points: EXTERNAL_POINTS,
+    context: shortText(page.text) || "Hasło potwierdzone w polskiej Wikipedii.",
+    popularitySource: `Hasła nie ma w bazie, więc dostajesz stałą stawkę ${EXTERNAL_POINTS} pkt.`,
+    url: `https://pl.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, "_"))}`
+  };
+}
+
+// Zwraca { status: "ok", entry } | { status: "none" } | { status: "error" } | { status: "unsupported" }
+async function askWikipedia(input, category, signal) {
+  const rules = WIKI_RULES[category.id];
+  if (!rules) return { status: "unsupported" };
+  const key = normalize(input);
+  const inputKeys = keysOf(input);
+  if (key.length < 3 || isGeneric(withoutTags(key, category.tags ?? []) || "gra")) return { status: "none" };
+
+  const cacheKey = `${category.id}|${key}`;
+  const saved = readWikiCache()[cacheKey];
+  let page;
+  if (saved && Date.now() - saved.time < WIKI_CACHE_DAYS * 86400000) {
+    page = saved.page;
+  } else {
+    try {
+      page = pickWikiPage(await searchWikipedia(input.trim(), signal), inputKeys, rules);
+    } catch {
+      return { status: "error" };
+    }
+    writeWikiCache(cacheKey, page);
+  }
+  return page ? { status: "ok", entry: wikiEntry(page, category) } : { status: "none" };
 }
 
 /* ============================================================
@@ -224,7 +377,7 @@ function buildGauge(ticks, marks) {
    Stan gry i ekrany
    ============================================================ */
 
-const game = { categories: [], results: [], useTimer: true, phase: "start" };
+const game = { categories: [], results: [], useTimer: true, useWiki: true, phase: "start" };
 
 const roundIndex = () => game.results.length;
 const currentCategory = () => game.categories[roundIndex()];
@@ -261,10 +414,11 @@ function renderHud(roundNumber) {
   progress.setAttribute("aria-label", `Ukończone rundy: ${game.results.length} z ${game.categories.length}`);
 }
 
-function startGame(rounds, useTimer) {
+function startGame(rounds, useTimer, useWiki) {
   game.categories = drawCategories(rounds);
   game.results = [];
   game.useTimer = useTimer;
+  game.useWiki = useWiki;
   updateDepth();
   showScreen("game");
   startRound();
@@ -293,8 +447,8 @@ function startRound() {
 let timerId = 0;
 let deadline = 0;
 
-function startTimer() {
-  deadline = performance.now() + ROUND_SECONDS * 1000;
+function startTimer(milliseconds = ROUND_SECONDS * 1000) {
+  deadline = performance.now() + milliseconds;
   clearInterval(timerId);
   timerId = setInterval(tick, 100);
   tick();
@@ -320,8 +474,53 @@ function timeUp() {
 
 /* ---------- Odpowiedź ---------- */
 
+function rejectAnswer(text) {
+  const input = $("answer-input");
+  setMessage($("message"), text, true);
+  input.focus();
+  input.select();
+  input.classList.remove("shake");
+  void input.offsetWidth; // restart animacji
+  input.classList.add("shake");
+}
+
+let wikiCheck = null; // trwające zapytanie do Wikipedii
+
+function endWikiCheck() {
+  wikiCheck?.abort();
+  wikiCheck = null;
+  $("answer-input").readOnly = false;
+  $("answer-submit").disabled = false;
+}
+
+// Pyta Wikipedię o odpowiedź spoza bazy. Zegar w tym czasie stoi.
+async function checkOutsideBase(value) {
+  const check = new AbortController();
+  wikiCheck = check;
+  const timeLeft = deadline - performance.now();
+  stopTimer();
+  $("answer-input").readOnly = true;
+  $("answer-submit").disabled = true;
+  setMessage($("message"), `Nie ma w bazie: „${value}”. Sprawdzam w Wikipedii…`);
+
+  const timeout = setTimeout(() => check.abort(), WIKI_TIMEOUT_MS);
+  const found = await askWikipedia(value, currentCategory(), check.signal);
+  clearTimeout(timeout);
+  if (wikiCheck !== check) return; // runda pominięta w trakcie sprawdzania
+
+  endWikiCheck();
+  if (found.status === "ok") {
+    finishRound(found.entry);
+    return;
+  }
+  if (game.useTimer) startTimer(timeLeft);
+  rejectAnswer(found.status === "error"
+    ? `Nie ma w bazie: „${value}”. Nie udało się połączyć z Wikipedią, ale możesz grać dalej.`
+    : `Nie ma w bazie: „${value}”, Wikipedia też tego nie potwierdza. Możesz próbować dalej.`);
+}
+
 function submitAnswer() {
-  if (game.phase !== "question") return;
+  if (game.phase !== "question" || wikiCheck) return;
   const input = $("answer-input");
   const value = input.value.trim();
   const message = $("message");
@@ -338,21 +537,18 @@ function submitAnswer() {
     return;
   }
 
-  setMessage(
-    message,
-    found.status === "ambiguous"
-      ? `„${value}” pasuje do kilku odpowiedzi. Napisz dokładniej.`
-      : `Nie ma w bazie: „${value}”. Możesz próbować dalej.`,
-    true
-  );
-  input.select();
-  input.classList.remove("shake");
-  void input.offsetWidth; // restart animacji
-  input.classList.add("shake");
+  if (found.status === "ambiguous") {
+    rejectAnswer(`„${value}” pasuje do kilku odpowiedzi. Napisz dokładniej.`);
+  } else if (game.useWiki && WIKI_RULES[currentCategory().id]) {
+    checkOutsideBase(value);
+  } else {
+    rejectAnswer(`Nie ma w bazie: „${value}”. Możesz próbować dalej.`);
+  }
 }
 
 function finishRound(entry, missLabel = "Runda pominięta") {
   if (game.phase !== "question") return;
+  endWikiCheck();
   stopTimer();
   game.phase = "result";
   const category = currentCategory();
@@ -361,6 +557,11 @@ function finishRound(entry, missLabel = "Runda pominięta") {
   updateDepth();
   renderHud(game.results.length);
   renderResult(category, entry, points, missLabel);
+}
+
+function renderTags(node, tags) {
+  node.replaceChildren(...tags.map((tag) => el("li", "", tag)));
+  node.hidden = tags.length === 0;
 }
 
 function renderResult(category, entry, points, missLabel) {
@@ -377,6 +578,14 @@ function renderResult(category, entry, points, missLabel) {
     : "Zero punktów za tę rundę. Nawet najbardziej oczywista odpowiedź dałaby kilka.";
   $("result-source").textContent = entry ? `Skąd te punkty? ${entry.popularitySource}` : "";
   $("result-source").hidden = !entry;
+  if (entry?.url) {
+    const link = el("a", "", "Artykuł w Wikipedii");
+    link.href = entry.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    $("result-source").append(" ", link, " (opis na licencji CC BY-SA 4.0).");
+  }
+  renderTags($("result-tags"), entry ? tagsOf(entry, category) : []);
 
   const marks = [];
   if (entry) marks.push({ points, label: entry.answer, main: true });
@@ -389,6 +598,7 @@ function renderResult(category, entry, points, missLabel) {
   $("best-context").textContent = foundBest ? "To Twoja odpowiedź. Głębiej w tej kategorii się nie da." : best.context;
   $("best-source").textContent = foundBest ? "" : `Skąd te punkty? ${best.popularitySource}`;
   $("best-source").hidden = foundBest;
+  renderTags($("best-tags"), foundBest ? [] : tagsOf(best, category));
 
   $("next").textContent = game.results.length === game.categories.length ? "Zobacz wynik" : "Następna runda";
   $("view-question").hidden = true;
@@ -469,7 +679,7 @@ let revealedAt = 0;
 $("start-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const data = new FormData(event.target);
-  startGame(Number(data.get("rounds")), data.get("timer") === "on");
+  startGame(Number(data.get("rounds")), data.get("timer") === "on", data.get("wiki") === "on");
 });
 
 $("answer-form").addEventListener("submit", (event) => {
