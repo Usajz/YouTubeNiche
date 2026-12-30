@@ -12,10 +12,20 @@ Szacowany udział jest przeliczany logarytmicznie na 1–100 pkt. Przykładowo 1
 
 ## Tryb testowy
 
-Przycisk „Zagraj testowo” losuje pięć różnych kategorii z pełnej puli. Odpowiedzi są punktowane według tego samego modelu co w Daily. Próba testowa jest przechowywana w pamięci serwera do rozpoczęcia kolejnego testu i nie trafia do statystyk Daily.
+Przycisk „Zagraj testowo” losuje pięć różnych kategorii z pełnej puli. Odpowiedzi są punktowane według tego samego modelu co w Daily. Każda nowa próba zastępuje poprzednią grę testową w tej sesji. Próby testowe nie trafiają do statystyk Daily.
 
 ## Moderacja
 
 Ustaw `QUIZ_MODERATOR_TOKEN` przed uruchomieniem serwera i otwórz [localhost:3000/#moderacja](http://localhost:3000/#moderacja). Panel pokazuje oczekujące zgłoszenia i opcjonalne linki z dowodami. Przy akceptacji podaj dokładną nazwę istniejącej odpowiedzi, aby dodać alias, albo nową nazwę, aby dodać odpowiedź do danej kategorii. Akceptacje obowiązują w kolejnych edycjach i nie zmieniają już uzyskanych wyników.
 
 SQLite wymaga trwałego dysku. W przypadku hostowania za HTTPS ustaw `QUIZ_SECURE_COOKIES=1`. Zasoby serwera są dostępne lokalnie domyślnie. Adres nasłuchu i port można ustawić przez `HOST` oraz `PORT`.
+
+## Netlify i Neon
+
+Projekt Netlify buduje gałąź `main` z GitHuba poleceniem `npm run build`. Katalog `dist` zawiera wyłącznie statyczne zasoby, a `netlify/functions/quiz.mjs` obsługuje ścieżki `/api/daily`, `/api/practice`, `/api/report` i `/api/moderation`.
+
+Ustaw w Netlify produkcyjne zmienne `DATABASE_URL` (adres połączenia Neon z rolą aplikacji) i `QUIZ_MODERATOR_TOKEN` (sekret do panelu `/#moderacja`). Sekrety trzymaj w ustawieniach Netlify. Zmiany zmiennych zostaną zastosowane po kolejnym wdrożeniu. Schemat startowy znajduje się w `db/schema.sql`. Zmiany struktury bazy stosuj w Neon przed wdrożeniem kodu, który ich wymaga.
+
+Tryb testowy w wersji online zapisuje bieżącą rozgrywkę w osobnej tabeli na 24 godziny. Dzięki temu kolejne rundy działają także po zmianie instancji funkcji. Próby testowe nie wchodzą do statystyk Daily.
+
+Lokalne `npm start` nadal korzysta z SQLite i tej samej logiki gry.

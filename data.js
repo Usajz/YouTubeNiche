@@ -1111,3 +1111,4 @@ const CATEGORIES = [
     ]
   }
 ];
+if (typeof module !== "undefined" && module.exports) module.exports = CATEGORIES;
