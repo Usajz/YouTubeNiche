@@ -51,7 +51,7 @@ Tryb testowy w wersji online zapisuje bieżącą rozgrywkę w osobnej tabeli na 
 
 Lokalne `npm start` nadal korzysta z SQLite i tej samej logiki gry.
 
-## Tagi, aliasy i Wikipedia
+## Tagi, aliasy i źródła spoza bazy
 
 Hasło w `data.js` może mieć pola `tags` (krótkie etykiety widoczne przy wyniku) i `verify` (czego nie udało się potwierdzić). Oba są opcjonalne. Kategoria ma własne `tags`, wspólne dla wszystkich haseł.
 
@@ -63,4 +63,18 @@ Tagi uzupełniaj partiami:
 4. `node narzedzia/tagi.js wczytaj` sprawdza partię i dopisuje ją do `data.js`.
 5. `node narzedzia/testy.js` uruchamia testy.
 
-W trybie losowym odpowiedź spoza bazy jest sprawdzana w polskiej Wikipedii (można to wyłączyć na starcie). Potwierdzone hasło daje stałe 40 pkt (`EXTERNAL_POINTS` w `app.js`), a wynik zostaje w `localStorage` na 30 dni. Daily i tryb testowy rozpoznają odpowiedzi po stronie serwera i nie korzystają z Wikipedii.
+W trybie losowym odpowiedź, której nie ma w `data.js`, jest zawsze sprawdzana w tle w otwartych źródłach. Żadne nie wymaga klucza ani serwera, bo wszystkie pozwalają na zapytania prosto z przeglądarki (CORS):
+
+| Źródło | Adres | Kategorie |
+| --- | --- | --- |
+| Polska Wikipedia | `pl.wikipedia.org/w/api.php` | youtuber, streamer, strona, gra, flash, relikt, seria, mem |
+| Polska YouTube Wiki (Fandom) | `youtube.fandom.com/pl/api.php` | youtuber, wczesny YouTube, streamer, drama, seria |
+| Wikidane | `www.wikidata.org/w/api.php` | youtuber, streamer, strona, gra, flash, relikt, seria, mem |
+| Polskie Lost Media Wiki (Miraheze) | `plm.miraheze.org/w/api.php` | strona, gra, flash, relikt, seria |
+| TVmaze | `api.tvmaze.com` | seria (polskie serie z YouTube'a) |
+| CheapShark | `www.cheapshark.com/api/1.0` | gra (sklepy z grami na PC, tylko dokładna nazwa) |
+| Wikisłownik | `pl.wiktionary.org/w/api.php` | slang (tylko znaczenia oznaczone jako slang) |
+
+Źródła są pytane po kolei. Na jedno gra czeka najwyżej 4 sekundy, na całość 12, a zegar rundy wtedy stoi. Źródło, które zawiedzie, jest pomijane przez minutę. Wynik, także negatywny, zostaje w `localStorage` na 30 dni. Potwierdzone hasło daje stałe 40 pkt (`EXTERNAL_POINTS`). Nowe źródło dopisuje się do listy `SOURCES` w `app.js`.
+
+Cytatów, past, virali oraz polityków i celebrytów żadne z tych źródeł nie potwierdza wiarygodnie, więc tam liczy się tylko baza. Daily i tryb testowy rozpoznają odpowiedzi po stronie serwera i nie korzystają z tych źródeł.

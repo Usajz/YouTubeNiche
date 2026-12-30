@@ -14,7 +14,7 @@ function load({ fetch, localStorage } = {}) {
   return new Function("fetch", "localStorage",
     `${read("data.js")};${logic};return { CATEGORIES, normalize, findAnswer,
       tagsOf: typeof tagsOf === "undefined" ? null : tagsOf,
-      askWikipedia: typeof askWikipedia === "undefined" ? null : askWikipedia };`)(fetch, localStorage);
+      askSources: typeof askSources === "undefined" ? null : askSources };`)(fetch, localStorage);
 }
 const game = load();
 const category = (id) => game.CATEGORIES.find((entry) => entry.id === id);
@@ -93,13 +93,14 @@ function wiki(pages, { fail = false, storage } = {}) {
   const data = new Map();
   const localStorage = storage ?? { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
   const fetch = async (url) => {
+    if (new URL(url).host !== "pl.wikipedia.org") throw new TypeError("Failed to fetch"); // tu testujemy samą Wikipedię
     calls++;
     wiki.url = new URL(url);
     if (fail) throw new TypeError("Failed to fetch");
     return { ok: true, json: async () => ({ query: { pages } }) };
   };
   const loaded = load({ fetch, localStorage });
-  return { ask: (id, text) => loaded.askWikipedia(text, loaded.CATEGORIES.find((c) => c.id === id)), calls: () => calls };
+  return { ask: (id, text) => loaded.askSources(text, loaded.CATEGORIES.find((c) => c.id === id)), calls: () => calls };
 }
 const TEST_YOUTUBER = page("Jan Próbny", "Jan Próbny (ur. 1990) – polski youtuber i wideobloger.");
 
@@ -141,8 +142,9 @@ test("Wikipedia: wynik jest pamiętany, także negatywny, ale błąd sieci nie",
   assert.equal(miss.calls(), 1);
   const offline = wiki([], { fail: true });
   assert.equal((await offline.ask("youtuber", "Nikt Taki")).status, "error");
+  // Źródło, które zawiodło, ma minutę przerwy, żeby nie opóźniać każdej kolejnej próby.
   await offline.ask("youtuber", "Nikt Taki");
-  assert.equal(offline.calls(), 2);
+  assert.equal(offline.calls(), 1);
 });
 
 test("Wikipedia: zablokowany albo uszkodzony localStorage nie psuje gry", async () => {
@@ -158,6 +160,93 @@ test("Wikipedia: kategorie nie do sprawdzenia i ogólne słowa nie wysyłają za
   assert.equal((await ask("youtuber", "youtuber")).status, "none");
   assert.equal((await ask("youtuber", "youtube")).status, "none");
   assert.equal(calls(), 0);
+});
+
+/* ---------- Pozostałe źródła ---------- */
+
+// Odpowiedzi według hosta: funkcja (adres) => dane JSON. Host bez odpowiedzi udaje błąd CORS.
+function sources(answers) {
+  const asked = [];
+  const data = new Map();
+  const fetch = async (address, { signal } = {}) => {
+    const url = new URL(address);
+    asked.push(url.host);
+    if (!answers[url.host]) throw new TypeError("Failed to fetch");
+    const body = await answers[url.host](url, signal);
+    return typeof body === "number" ? { ok: false, status: body } : { ok: true, json: async () => body };
+  };
+  const loaded = load({ fetch, localStorage: { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) } });
+  return { asked, ask: (id, text, signal) => loaded.askSources(text, loaded.CATEGORIES.find((c) => c.id === id), signal) };
+}
+const nothing = () => ({ query: { pages: [] } });
+const fandom = (title, code, ...categories) => () => ({ query: { pages: [{
+  index: 1, title, categories: categories.map((name) => ({ title: `Kategoria:${name}` })), revisions: [{ slots: { main: { content: code } } }]
+}] } });
+const CHANNEL = "{{Kanał Główny|Tytuł = Kanał Próbny|Lokalizacja=Polska|Status={{Ikona|1}}}}\'\'\'Kanał Próbny\'\'\' - polski [[Youtuberzy|YouTuber]] od [https://example.com gier].\n\n==Opis==\nDalej.";
+
+test("źródła: awaria jednego nie zatrzymuje następnych", async () => {
+  const { ask, asked } = sources({ "pl.wikipedia.org": () => 429, "youtube.fandom.com": fandom("Kanał Próbny", CHANNEL, "Youtuberzy") });
+  const { status, entry } = await ask("youtuber", "kanal probny");
+  assert.equal(status, "ok");
+  assert.deepEqual(asked, ["pl.wikipedia.org", "youtube.fandom.com"]);
+  assert.equal(entry.context, "Kanał Próbny - polski YouTuber od gier.");
+  assert.equal(entry.url, "https://youtube.fandom.com/pl/wiki/Kana%C5%82_Pr%C3%B3bny");
+  assert.match(entry.urlLabel, /YouTube Wiki/);
+});
+
+test("źródła: gdy nic nie odpowiada, gra dostaje błąd, a nie wyjątek", async () => {
+  assert.equal((await sources({}).ask("seria", "Seria Próbna")).status, "error");
+  assert.equal((await sources({ "pl.wikipedia.org": nothing }).ask("youtuber", "Nikt Taki")).status, "none");
+});
+
+test("źródła: przerwanie kończy sprawdzanie i nie wyłącza źródeł", async () => {
+  const stop = new AbortController();
+  let answer = () => { stop.abort(); throw new Error("przerwane"); };
+  const { ask, asked } = sources({ "pl.wikipedia.org": (url) => answer(url) });
+  assert.equal((await ask("youtuber", "Jan Próbny", stop.signal)).status, "error");
+  assert.deepEqual(asked, ["pl.wikipedia.org"]);
+  answer = () => ({ query: { pages: [TEST_YOUTUBER] } });
+  assert.equal((await ask("youtuber", "Jan Próbny")).status, "ok");
+});
+
+test("YouTube Wiki: kategoria artykułu musi pasować do pytania", async () => {
+  const check = async (id, name, ...categories) =>
+    (await sources({ "youtube.fandom.com": fandom(name, CHANNEL.replaceAll("Kanał Próbny", name), ...categories) }).ask(id, name)).status;
+  assert.equal(await check("wczesny-youtube", "Kanał Próbny", "Youtuberzy", "Youtuberzy od 2011 roku"), "ok");
+  assert.equal(await check("wczesny-youtube", "Kanał Próbny", "Youtuberzy", "Youtuberzy od 2019 roku"), "none");
+  assert.equal(await check("streamer", "Kanał Próbny", "Youtuberzy"), "none");
+  assert.equal(await check("youtuber", "Kanał Próbny", "Youtuberzy", "Do usunięcia"), "none");
+  assert.equal(await check("drama", "Próbny vs Testowy", "Dramy"), "ok");
+  assert.equal(await check("seria", "Kanał Próbny", "Programy", "Youtuberzy"), "none");
+});
+
+test("Wikidane: liczą się fakty, a alias prowadzi do hasła", async () => {
+  const claim = (...ids) => ids.map((id) => ({ mainsnak: { datavalue: { value: { id } } } }));
+  const item = (claims, description = "") => sources({ "www.wikidata.org": (url) => (url.searchParams.get("action") === "wbsearchentities"
+    ? { search: [{ id: "Q1" }] }
+    : { entities: { Q1: { id: "Q1", labels: { pl: { value: "Jan Próbny" } }, aliases: { pl: [{ value: "Próbniak" }] }, descriptions: { pl: { value: description } }, claims } } }) });
+  assert.equal((await item({ P106: claim("Q17125263"), P27: claim("Q36") }).ask("youtuber", "probniak")).entry.answer, "Jan Próbny");
+  assert.equal((await item({ P106: claim("Q17125263"), P27: claim("Q30") }).ask("youtuber", "Próbniak")).status, "none");
+  assert.equal((await item({ P31: claim("Q7889"), P400: claim("Q1406") }).ask("gra", "Próbniak")).status, "ok");
+  assert.equal((await item({ P31: claim("Q7889"), P400: claim("Q1406", "Q6368") }).ask("gra", "Próbniak")).status, "none");
+  assert.equal((await item({ P31: claim("Q7889"), P400: claim("Q6368") }).ask("flash", "Próbniak")).status, "ok");
+});
+
+test("CheapShark, TVmaze i Wikisłownik: tylko pewne trafienia", async () => {
+  const shop = { "www.cheapshark.com": () => [{ external: "Próbna Gra", steamAppID: "10" }] };
+  assert.equal((await sources(shop).ask("gra", "probna gra")).entry.url, "https://store.steampowered.com/app/10/");
+  assert.equal((await sources(shop).ask("gra", "Próbna Gta")).status, "none");
+  const show = (channel) => ({ "api.tvmaze.com": () => [{ show: { name: "Seria Próbna", language: "Polish", webChannel: channel, url: "https://www.tvmaze.com/shows/1/x" } }] });
+  assert.equal((await sources(show({ name: "YouTube" })).ask("seria", "Seria Próbna")).status, "ok");
+  assert.equal((await sources(show(null)).ask("seria", "Seria Próbna")).status, "none");
+  const word = (line) => ({ "pl.wiktionary.org": () => ({ query: { pages: [{ title: "testowac", revisions: [{ slots: { main: { content: `== testowac ({{język polski}}) ==\n===znaczenia===\n${line}\n\n== testowac ({{język czeski}}) ==\n: (1.1) {{slang}} [[co]]` } } }] }] } }) });
+  assert.equal((await sources(word(": (1.1) {{slang}} [[coś]] [[fajny|fajnego]]")).ask("slang", "Testowac")).entry.context, "coś fajnego");
+  assert.equal((await sources(word(": (1.1) [[sprawdzać]]")).ask("slang", "testowac")).status, "none");
+});
+
+test("dekoracje nie zawierają tekstu, a menu nie ma wyboru źródła", () => {
+  assert.doesNotMatch(read("kafejka.js"), /<text/);
+  assert.doesNotMatch(read("index.html"), /name="wiki"/);
 });
 
 /* ---------- Partie tagów ---------- */

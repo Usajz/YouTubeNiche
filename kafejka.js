@@ -30,8 +30,22 @@ const CENTER = 320;   // tu stoi monitor gracza
 const box = (x, y, w, h, fill, extra = "") =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"${extra && ` class="${extra}"`}/>`;
 const boxes = (fill, ...list) => list.map(([x, y, w, h]) => box(x, y, w, h, fill)).join("");
-const sign = (x, y, text, fill, extra = "") =>
-  `<text x="${x}" y="${y}" fill="${fill}" class="napis ${extra}">${text}</text>`;
+
+// Napisy na dekoracjach rysujemy z pikseli, więc nie są tekstem i nie da się ich zaznaczyć ani skopiować.
+// Litera to 7 wierszy po 5 pikseli, każdy wiersz jako jedna cyfra o podstawie 32 (0-v).
+const LETTERS = {
+  A: "ehhvhhh", C: "ehggghe", D: "uhhhhhu", E: "vgguggv", I: "v44444v", K: "hikokih", L: "ggggggv", M: "hrllhhh", O: "ehhhhhe",
+  R: "uhhukih", S: "fgge11u", U: "hhhhhhe", V: "hhhhha4", W: "hhhllrh", Y: "hha4444", Z: "v1248gv", "!": "4444404"
+};
+const sign = (x, y, text, fill) => {
+  let path = "";
+  [...text].forEach((letter, i) => [...LETTERS[letter]].forEach((row, dy) => {
+    for (let dx = 0; dx < 5; dx++) {
+      if (parseInt(row, 32) & (16 >> dx)) path += `M${x + i * 6 + dx} ${y - 8 + dy}h1v1h-1z`;
+    }
+  }));
+  return `<path d="${path}" fill="${fill}"/>`;
+};
 const repeat = (count, draw) => Array.from({ length: count }, (_, i) => draw(i)).join("");
 
 // Obrazek z liter: każda litera to kolor z palety, kropka to przezroczysty piksel.
@@ -319,7 +333,7 @@ const kafejka = (() => {
   let stopRide = () => {};
 
   const svg = (height, content, name) =>
-    `<svg class="${name}" viewBox="0 0 ${W} ${height}" shape-rendering="crispEdges">${content}</svg>`;
+    `<svg class="${name}" aria-hidden="true" focusable="false" viewBox="0 0 ${W} ${height}" shape-rendering="crispEdges">${content}</svg>`;
   shaft.innerHTML = ERAS.map(({ era }, i) => {
     const { wall: [w, h, tile], top, low } = rooms[era];
     const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" shape-rendering="crispEdges">${tile}</svg>`;

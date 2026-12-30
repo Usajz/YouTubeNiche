@@ -215,6 +215,13 @@ body {
   overflow: clip;
 }
 
+/* Dekoracje nie łapią kliknięć, a ich napisów nie da się zaznaczyć ani skopiować. */
+.szyb, .winda, .obudowa, .monitor.odjezdza {
+  -webkit-user-select: none;
+  user-select: none;
+  pointer-events: none;
+}
+
 .szyb {
   position: absolute;
   inset: 0;
@@ -253,7 +260,6 @@ body {
 }
 .sciana { top: 0; height: calc(84 * var(--px)); }
 .biurko { bottom: 0; height: calc(124 * var(--px)); }
-.napis { font: 16px "VT323", monospace; }
 .blask { opacity: 0.12; }
 
 /* ---------- Winda ---------- */
