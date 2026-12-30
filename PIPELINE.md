@@ -1,6 +1,16 @@
 # Pipeline danych z YouTube
 
-Uruchamiaj polecenia z katalogu repozytorium (tego z `package.json`). Analizę wykonujemy domyślnie ręcznie w ChatGPT, Claude lub Gemini. Skrypt lokalny weryfikuje wynik i importuje go do Neona. Ta ścieżka nie wymaga klucza API modelu. Aplikacja gry działa niezależnie.
+Uruchamiaj polecenia z katalogu repozytorium (tego z `package.json`). Gdy podajesz cały kanał, użyj sekwencyjnego `sync` i lokalnego dostępu do OpenAI API. Gdy pracujesz bez klucza AI, możesz ręcznie analizować osobne TXT w ChatGPT, Claude lub Gemini. Aplikacja gry działa niezależnie.
+
+## Cały kanał, po jednym filmie
+
+```powershell
+python transkrypcje/pipeline.py sync "https://www.youtube.com/@nazwa" --to-db
+```
+
+Polecenie przetwarza filmy kolejno w porządku playlisty przesłanych materiałów. Zaczyna od sprawdzenia ID filmu w Neonie, zanim poprosi model o analizę. W razie przerwania używa zapisanych porcji, a już zaimportowane filmy omija. `--limit 3` ogranicza próbę do pierwszych trzech pozycji playlisty. `--discover-only` pobiera samą listę bez wywołań modelu.
+
+Model dostaje zwykły tekst z numerami bloków i zwraca krótkie rekordy faktów z numerami dowodów. Skrypt sam odczytuje dosłowne cytaty z TXT i uzupełnia URL, identyfikatory oraz strukturę paczki. To ogranicza powtarzanie tekstu w odpowiedzi modelu. Porcje nadal obejmują cały transkrypt, żeby zachować szansę na wychwycenie pobocznych wzmianek.
 
 ## Analiza w czacie i sprawdzony import
 
@@ -28,14 +38,14 @@ Skrypt sprawdza URL i nazwę pliku, dosłowną obecność cytatów, referencje d
 |---|---|
 | [pipeline.py](transkrypcje/pipeline.py) | Lista filmów, kolejka, ekstrakcja, weryfikacja cytatów, zapis paczki i import. Polecenie `--help` pokazuje dostępne opcje. |
 | [transkrypcje.py](transkrypcje/transkrypcje.py) | Zapis polskich napisów do TXT v3. Korzystają z niego pipeline, okno `Uruchom.cmd` i tryb `--batch` czytający `linki.txt`. |
-| [prompt-pipeline.txt](transkrypcje/prompt-pipeline.txt) | Instrukcje ekstrakcji dla modelu. Pełny format paczki składa Python. [prompt-gemini.txt](transkrypcje/prompt-gemini.txt) to wspólny prompt do ręcznej analizy w ChatGPT, Claude i Gemini. |
+| [prompt-compact.txt](transkrypcje/prompt-compact.txt) | Krótki format ekstrakcji OpenAI API. Pełną paczkę składa Python. [prompt-gemini.txt](transkrypcje/prompt-gemini.txt) jest do analizy ręcznej, a [prompt-pipeline.txt](transkrypcje/prompt-pipeline.txt) do eksperymentów z Ollamą. |
 | [research-schema.sql](db/research-schema.sql) | Tabele badawcze i transakcyjny import JSON v1. [import-research.ps1](db/import-research.ps1) uruchamia ten sam sprawdzony import z PowerShella. |
 | [research-review.sql](db/research-review.sql) | Most do istniejącego panelu gry. Kolejkuje pozycje w `public.reports`; decyzję podejmuje moderator. |
 
 ## Konfiguracja
 
 - Python 3.10+ dla pipeline'u. Dodatkowe pakiety są opcjonalne.
-- Tylko przy automatycznej ekstrakcji ustaw lokalnie `OPENAI_API_KEY`. Integracja API jest gotowa dla OpenAI. Claude i Gemini są obecnie obsługiwane przez ręczną ścieżkę w czacie. Domyślny model to `gpt-4.1-nano`. Gdy porcja nie przejdzie walidacji odpowiedzi lub cytatu, pipeline ponawia tylko tę porcję przez `gpt-4.1-mini`. `OPENAI_MODEL` ustawia model główny, a `OPENAI_FALLBACK_MODEL` model awaryjny. Wartość `off` wyłącza model awaryjny. Oba modele muszą obsługiwać Chat Completions z JSON mode.
+- Tylko przy automatycznej ekstrakcji ustaw lokalnie `OPENAI_API_KEY`. Domyślny model to `gpt-4.1-nano`. `OPENAI_MODEL` nadpisuje wybór, a opcjonalne `OPENAI_FALLBACK_MODEL` pozwala ponowić niepoprawną porcję innym modelem. Domyślnie ponowna analiza innym modelem jest wyłączona. Oba modele muszą obsługiwać Chat Completions z JSON mode. Claude i Gemini nadal działają przez ręczną ścieżkę w czacie.
 - Ustaw `YOUTUBE_API_KEY` z włączonym YouTube Data API v3 do synchronizacji całych kanałów. Istniejący TXT można przeanalizować bez klucza YouTube.
 - Przy pobieraniu napisów zainstaluj lokalne zależności przez `transkrypcje/Instaluj-zaleznosci.cmd`. Przy dostarczonym lokalnym audio opcjonalnie zainstaluj Whisper CLI i FFmpeg. Domyślna transkrypcja działa lokalnie przez wielojęzyczny Whisper `tiny`. Przy słabej jakości użyj `transcribe-local --model base` lub ustaw `WHISPER_MODEL`.
 - Przy imporcie ustaw `RESEARCH_DATABASE_URL` na adres bazy PostgreSQL 15+. Pipeline korzysta z Node.js i sterownika Neon z zależności projektu (`npm ci`). W środowisku bez sterownika może użyć `psql`. Samodzielny importer PowerShell używa `DATABASE_URL` i wymaga `psql`.
@@ -103,7 +113,7 @@ Lokalne liczniki tokenów mierzą pracę modelu i nie są podstawą opłat OpenA
 - `videos/<video_id>/video.json` zawiera metadane. `job.json` zawiera stan zadania. `analysis.json` wskazuje ścieżkę paczki, błędy, liczniki tokenów i liczbę zaakceptowanych porcji w podziale na modele. Dla polecenia `analyze` stan trafia pod `local/`.
 - Skrypt używa plików `chunk-*.json` jako trwałych punktów wznowienia. Model główny, awaryjny, prompt i tekst wpływają na klucz cache. Zmiana modelu rozpoczyna nową wersję analizy. Po zmianie semantyki ekstrakcji lub dzielenia podbij wersję przy wywołaniu `digest` w `analyze`.
 - Sukces jednej porcji zapisuje się natychmiast. Brakujące porcje są wykonywane przy ponowieniu. `czesciowy` zachowuje poprawny JSON i początek nieprzeanalizowanej porcji. Zarówno automatyczny import `--to-db`, jak i ręczny `import-json` wymagają pełnej paczki.
-- `usage` obejmuje zapisane wyniki wszystkich porcji bieżącej wersji, także odczytanych z cache. To koszt analizy wersji liczony w tokenach. Licznik pomija nieudane wywołania. Kod ponawia przejściowe błędy HTTP i połączenia. Wady odpowiedzi modelu zostawiają porcję do ponowienia.
+- `usage` obejmuje zaakceptowane wyniki wszystkich porcji bieżącej wersji, także odczytanych z cache. `new_usage` obejmuje tylko zaakceptowane odpowiedzi z bieżącego uruchomienia danego filmu. `sync` podsumowuje nowe zużycie po kolejce. Licznik pomija odrzucone odpowiedzi i nieudane wywołania, więc fakturę porównuj z licznikiem dostawcy. Kod ponawia przejściowe błędy HTTP i połączenia. Wady odpowiedzi modelu zostawiają porcję do ponowienia.
 - Cytat musi wystąpić dosłownie i jednoznacznie w porcji TXT z ujednoliconymi łamaniami wierszy. Model ocenia sens wypowiedzi, a kod sprawdza tekst i odwołania. Sprzeczne wartości i niepewne tożsamości trafiają do kandydatów. Zakres pól obsługiwanych automatycznie jest podany w `FIELDS`; pozostałe twierdzenia zachowuje sekcja kandydatów.
 
 ## Droga z researchu do gry

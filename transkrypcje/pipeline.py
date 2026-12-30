@@ -24,7 +24,6 @@ SECRETS_PATH = ROOT.parent / ".env.research.local"
 RESEARCH_SECRET_NAMES = ("OPENAI_API_KEY", "RESEARCH_DATABASE_URL")
 DEFAULT_MODEL = "gpt-4.1-nano"
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct"
-QUALITY_MODEL = "gpt-4.1-mini"
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 CHANNEL_ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
 
@@ -49,6 +48,7 @@ REFERENCES = {
 }
 ARRAY_SECTIONS = (*FIELDS, "zrodla", "kandydaci_do_weryfikacji", "decyzje_redakcyjne")
 PROMPT_PATH = ROOT / "prompt-pipeline.txt"
+COMPACT_PROMPT_PATH = ROOT / "prompt-compact.txt"
 IMPORT_MARKER = "Import research: zapisany"
 
 
@@ -219,18 +219,18 @@ def require_model_access():
         required_env("OPENAI_API_KEY")
 
 
-def indexed_evidence(text):
+def indexed_evidence(text, words_per_span=22):
     # Short numbered spans let a small model point at the source without copying it.
     spans = {}
     word_matches = list(re.finditer(r"\S+", text))
-    for offset in range(0, len(word_matches), 22):
-        group = word_matches[offset:offset + 22]
+    for offset in range(0, len(word_matches), words_per_span):
+        group = word_matches[offset:offset + words_per_span]
         spans[len(spans) + 1] = (group[0].start(), group[-1].end())
     annotated = "\n".join(f"[{number}] {text[start:end]}" for number, (start, end) in spans.items())
     return annotated, spans
 
 
-def ollama_evidence(text, spans, reference):
+def evidence_excerpt(text, spans, reference):
     match = re.fullmatch(r"(\d+)(?:\s*[-–]\s*(\d+))?", reference.strip())
     if not match:
         raise ValueError("Oczekiwano numeru fragmentu dowodu.")
@@ -276,9 +276,9 @@ def ollama_fact_schema(spans):
 
 
 def extract_chunk(text, model, prompt):
-    spans = None
-    if ollama_enabled():
-        body, spans = indexed_evidence(text)
+    local = ollama_enabled()
+    body, spans = indexed_evidence(text, words_per_span=22 if local else 32)
+    if local:
         prompt = re.sub(
             r"(?m)^- cytat: .*",
             '- cytat: numer dowodu jako tekst, np. "7" lub "7-9". Wskaż 1–3 '
@@ -297,13 +297,11 @@ def extract_chunk(text, model, prompt):
             '"wartosc":"Jan Testowy","cytat":"3","twierdzenie":"Wymieniono Jana Testowego.",'
             '"niepewnosc":null}.'
         )
-    else:
-        body = text
     messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": body},
     ]
-    if spans is not None:
+    if local:
         response = request_json(
             "http://127.0.0.1:11434/api/chat",
             body={
@@ -338,7 +336,7 @@ def extract_chunk(text, model, prompt):
         usage = response.get("usage", {})
     if not content:
         raise ValueError("Model zwrócił pustą odpowiedź.")
-    if spans is not None:
+    if local:
         fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content.strip(), re.DOTALL | re.IGNORECASE)
         if fenced:
             content = fenced[1]
@@ -346,6 +344,17 @@ def extract_chunk(text, model, prompt):
     records = payload.get("fakty") if isinstance(payload, dict) else None
     if not isinstance(records, list):
         raise ValueError("Oczekiwano tablicy fakty.")
+    if not local:
+        keys = ("sekcja", "obiekt", "pole", "wartosc", "cytat", "twierdzenie", "niepewnosc")
+        expanded = []
+        for row in records:
+            if not isinstance(row, list) or len(row) not in {6, 7}:
+                raise ValueError("Fakt powinien zawierać sześć lub siedem wartości.")
+            record = dict(zip(keys, row))
+            if type(record["cytat"]) is int:
+                record["cytat"] = str(record["cytat"])
+            expanded.append(record)
+        records = expanded
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Błędny rekord faktu.")
@@ -356,14 +365,11 @@ def extract_chunk(text, model, prompt):
             raise ValueError("Oczekiwano pojedynczej wartości lub obiektu udziału.")
         if not isinstance(record.get("niepewnosc"), (str, type(None))):
             raise ValueError("Nieprawidłowa niepewność.")
-        if spans is not None:
-            allowed = FIELDS.get(record["sekcja"], "").split()
-            field = record["pole"]
-            if not allowed or (field not in {"inne", *allowed} and f"{field}[]" not in allowed):
-                raise ValueError("Ollama przypisała fakt do pola spoza jego sekcji.")
-            record["cytat"] = ollama_evidence(text, spans, record["cytat"])
-        if text.count(record["cytat"]) != 1:
-            raise ValueError("Cytat musi wystąpić dosłownie i jednoznacznie w porcji.")
+        allowed = FIELDS.get(record["sekcja"], "").split()
+        field = record["pole"]
+        if not allowed or (field not in {"inne", *allowed} and f"{field}[]" not in allowed):
+            raise ValueError("Model przypisał fakt do pola spoza jego sekcji.")
+        record["cytat"] = evidence_excerpt(text, spans, record["cytat"])
     return {"records": records, "usage": usage}
 
 
@@ -746,13 +752,14 @@ def analyze(path, job_dir, *, to_db=False):
         fallback = ""
     else:
         model = os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
-        fallback = os.getenv("OPENAI_FALLBACK_MODEL", QUALITY_MODEL if model == DEFAULT_MODEL else "")
+        fallback = os.getenv("OPENAI_FALLBACK_MODEL", "")
     if fallback == "off":
         fallback = ""
-    prompt = PROMPT_PATH.read_text(encoding="utf-8") + "\n" + json.dumps(FIELDS, ensure_ascii=False)
-    version = digest(url, text, provider, model, fallback, prompt, "pipeline-v6")
+    prompt_path = PROMPT_PATH if provider == "ollama" else COMPACT_PROMPT_PATH
+    prompt = prompt_path.read_text(encoding="utf-8") + "\n" + json.dumps(FIELDS, ensure_ascii=False, separators=(",", ":"))
+    version = digest(url, text, provider, model, fallback, prompt, "pipeline-v7")
     run_dir = job_dir / version
-    records, failed, usage = [], [], {}
+    records, failed, usage, new_usage = [], [], {}, {}
     models_used = {}
     for number, chunk in enumerate(chunks(text), 1):
         cache = run_dir / f"chunk-{number:04d}.json"
@@ -769,6 +776,9 @@ def analyze(path, job_dir, *, to_db=False):
                     print(f"Porcja {number}: {error} Ponawiam modelem {fallback}.", file=sys.stderr)
                     result = {**extract_chunk(chunk, fallback, prompt), "model": fallback}
                 write_json(cache, result)
+                for key, value in result["usage"].items():
+                    if isinstance(value, int):
+                        new_usage[key] = new_usage.get(key, 0) + value
             models_used[result["model"]] = models_used.get(result["model"], 0) + 1
             records.extend(result["records"])
             for key, value in result["usage"].items():
@@ -787,7 +797,7 @@ def analyze(path, job_dir, *, to_db=False):
         "status": "czesciowy" if failed else "pelny",
         "transcript": str(path.resolve()), "package": str(package_path.resolve()),
         "provider": provider, "model": model, "fallback_model": fallback or None,
-        "chunks_by_model": models_used, "usage": usage, "errors": failed,
+        "chunks_by_model": models_used, "usage": usage, "new_usage": new_usage, "errors": failed,
     }
     write_json(job_dir / "analysis.json", state)
     if to_db and not failed:
@@ -982,10 +992,17 @@ def main():
     if args.to_db:
         required_env("RESEARCH_DATABASE_URL")
     failed = False
+    new_usage = {}
     for job in jobs:
         ok = process_video(job, args.to_db)
-        print(f"{job.name}: {read_json(job / 'job.json')}", flush=True)
+        job_state = read_json(job / "job.json")
+        analysis = read_json(job / "analysis.json", {}) if not job_state.get("skipped") else {}
+        if job_state["status"] in {"pelny", "czesciowy"}:
+            for key, value in analysis.get("new_usage", {}).items():
+                new_usage[key] = new_usage.get(key, 0) + value
+        print(f"{job.name}: {job_state}", flush=True)
         failed |= not ok
+    print(f"Tokeny nowych zaakceptowanych odpowiedzi: {new_usage}", flush=True)
     return int(failed)
 
 
